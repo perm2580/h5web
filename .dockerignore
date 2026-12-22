@@ -1,0 +1,7 @@
+data/*
+!data/games.json
+!data/categories.json
+.git/
+*.md
+**/__pycache__/
+*.pyc

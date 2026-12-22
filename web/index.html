@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>小游戏库</title>
+  <link rel="icon" href="data:,">
+  <meta name="description" content="模块化 H5 游戏门户">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/overlays.css">
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <div id="pull-refresh" class="pull-refresh"><div class="pr-icon"></div><div class="pr-label">下拉刷新</div></div>
+
+  <header>
+    <h1 class="title">小游戏库</h1>
+    <p class="subtitle" id="site-subtitle">在线网页游戏，点击进入即可开始冒险</p>
+  </header>
+
+  <main>
+    <section id="home-view" class="view active">
+      <div class="search-bar"><input id="home-search" class="search-input" type="search" placeholder="🔍 搜索游戏名称…" autocomplete="off"></div>
+      <div id="category-bar" class="category-bar" aria-label="分类筛选"></div>
+      <div id="game-grid" class="grid" aria-live="polite" aria-busy="false"></div>
+    </section>
+
+    <section id="history-view" class="view">
+      <div class="history-actions"><button id="history-clear-btn" class="text-btn" type="button">清除历史</button></div>
+      <div id="history-grid" class="grid" aria-live="polite" aria-busy="false"></div>
+    </section>
+
+    <section id="chat-view" class="view">
+      <div class="chat-wrap">
+        <div class="chat-card">
+          <div class="chat-header">聊天室（简易）</div>
+          <div id="chat-messages" class="messages" aria-live="polite"></div>
+          <div class="chat-input">
+            <input id="chat-username" type="text" placeholder="昵称（最多32字）">
+            <input id="chat-content" type="text" placeholder="输入消息，按回车或点击发送">
+            <button id="chat-send" type="button">发送</button>
+          </div>
+          <div class="chat-hint">提示：消息将保存在服务器简易数据库中。请文明发言。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="game-view" class="view">
+      <div class="chat-wrap game-wrap">
+        <div class="chat-card game-shell">
+          <div id="game-container">
+            <iframe id="game-frame" title="游戏" src="" frameborder="0"></iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>小提示：祝大家游戏愉快。</footer>
+
+  <div class="bottom-nav" role="navigation" aria-label="底部导航">
+    <div class="nav-item active" data-view="home">首页</div>
+    <div class="nav-item nav-chat-narrow" data-view="chat">聊天室</div>
+    <div class="nav-item nav-acct" id="nav-account">账号</div>
+    <div class="nav-item" data-view="history">历史</div>
+    <div class="nav-item nav-fullscreen" id="nav-fullscreen" title="全屏">全屏</div>
+    <div class="nav-item" id="nav-refresh" data-action="refresh" style="display:none">刷新缓存</div>
+  </div>
+
+  <div id="acct-fab" title="账号与进度">👤</div>
+
+  <div class="acct-mask" id="login-mask">
+    <div class="acct-panel">
+      <h2>账号与进度同步</h2>
+      <p class="sub">登录后，游戏进度会跟随账号，换浏览器/设备也不丢失。</p>
+      <div class="acct-tabs">
+        <button id="tab-login" type="button" class="active">登录</button>
+        <button id="tab-register" type="button">注册</button>
+      </div>
+      <div class="acct-field">
+        <label for="acct-user">用户名（字母和数字）</label>
+        <input id="acct-user" type="text" autocomplete="username" placeholder="例如 player123">
+      </div>
+      <div class="acct-field">
+        <label for="acct-pass">密码（字母、数字、英文标点）</label>
+        <input id="acct-pass" type="password" autocomplete="current-password" placeholder="例如 123456">
+      </div>
+      <div class="acct-msg" id="acct-msg"></div>
+      <button class="acct-btn" id="acct-submit" type="button">登录</button>
+      <button class="acct-btn ghost" id="acct-close" type="button">返回游戏</button>
+    </div>
+  </div>
+
+  <div id="decision-mask">
+    <div class="dm-box">
+      <h2 id="dm-title">存档处理</h2>
+      <p class="dm-sub" id="dm-desc"></p>
+      <div class="dm-stat">
+        <div><b id="dm-local-n">0</b><span>本机存档项</span></div>
+        <div><b id="dm-cloud-n">0</b><span>云端存档项</span></div>
+      </div>
+      <div class="dm-opt" id="dm-options"></div>
+    </div>
+  </div>
+
+  <div class="acct-mask" id="center-mask">
+    <div class="acct-panel">
+      <h2><span>账号中心 <small class="center-ver" id="center-version">（--）</small></span> <button class="acct-x" id="center-close" type="button" aria-label="关闭">✕</button></h2>
+      <div class="acct-userinfo">
+        <div class="avatar">👤</div>
+        <div class="who"><b id="center-username">--</b><span id="center-status">进度自动同步中</span></div>
+        <button class="acct-btn ghost" id="center-logout" type="button" style="width:auto;margin:0;padding:8px 14px">退出</button>
+      </div>
+      <div class="save-toolbar">
+        <button id="save-pull" type="button">⬇ 从云端恢复</button>
+        <button id="save-push" type="button">⬆ 立即上传</button>
+        <button id="save-export" type="button">导出存档</button>
+        <button id="save-import" type="button">导入存档</button>
+        <input type="file" id="save-file" accept="application/json" style="display:none">
+      </div>
+      <div class="acct-tabs" id="center-tabs">
+        <div class="acct-tab active" data-sec="game">游戏显示</div>
+        <div class="acct-tab" data-sec="backup">备份回滚</div>
+        <div class="acct-tab" data-sec="categories">分类管理</div>
+        <div class="acct-tab" data-sec="modifier">数值修改器</div>
+      </div>
+
+      <div class="acct-section active" id="sec-game">
+        <p class="acct-hint">🕶 关闭开关的游戏将从<b>你的首页</b>隐藏（不影响别人，也不删游戏）。</p>
+        <input class="game-mgr-search" id="gm-search" placeholder="🔍 搜索游戏名称…">
+        <div class="game-mgr-bulk">
+          <button id="gm-all-on" type="button">全部显示</button>
+          <button id="gm-all-off" type="button">全部隐藏</button>
+          <button id="gm-save" type="button">保存设置</button>
+        </div>
+        <div class="game-mgr-list" id="gm-list"></div>
+      </div>
+
+      <div class="acct-section" id="sec-backup">
+        <p class="acct-hint">💾 保留最近 5 份存档备份，出问题点"恢复"即可回退。</p>
+        <button class="acct-btn" id="bk-now" type="button" style="width:auto;padding:8px 14px">＋ 立即备份当前存档</button>
+        <div class="bk-list" id="bk-list"></div>
+      </div>
+
+      <div class="acct-section" id="sec-categories">
+        <div class="placeholder-card" id="categories-placeholder">
+          <b>分类管理即将开放</b>
+          <p class="acct-hint">分类创建 / 修改 / 删除与游戏归属调整的接口已预留，当前暂未启用。</p>
+          <div class="save-toolbar">
+            <button type="button" data-cat-action="create">新建分类</button>
+            <button type="button" data-cat-action="update">修改分类</button>
+            <button type="button" data-cat-action="delete">删除分类</button>
+            <button type="button" data-cat-action="assign">游戏归属</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="acct-section" id="sec-modifier">
+        <div class="placeholder-card" id="modifier-placeholder">
+          <b>数值修改器即将开放</b>
+          <p class="acct-hint">修改器注册接口已预留，待具体游戏存档格式确定后接入。</p>
+        </div>
+      </div>
+
+      <p class="acct-hint" style="text-align:center;margin-top:14px">版本 <span id="app-version">--</span></p>
+    </div>
+  </div>
+
+  <button id="mod-fab" title="数值修改器" type="button">🎮</button>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

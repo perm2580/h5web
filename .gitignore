@@ -1,0 +1,8 @@
+.codebuddy/
+data/users.txt
+data/sessions.json
+data/chat.json
+data/version
+data/save/
+**/__pycache__/
+*.pyc

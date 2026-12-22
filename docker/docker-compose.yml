@@ -1,0 +1,11 @@
+services:
+  portal:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: h5game-portal:20261222.1
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    restart: unless-stopped

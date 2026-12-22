@@ -1,0 +1,73 @@
+/* header、view 切换、footer、bottom-nav 与移动端安全区 */
+header {
+  position: relative; z-index: 2;
+  padding: calc(32px + var(--safe-top)) var(--space-5) var(--space-3);
+  text-align: center;
+}
+.title {
+  margin: 0;
+  font-size: clamp(24px, 5vw, 48px);
+  letter-spacing: .03em;
+  text-shadow: 0 0 10px rgba(0,224,255,.25), 0 0 25px rgba(255,0,170,.2);
+}
+.subtitle {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: clamp(12px, 2.2vw, 16px);
+}
+
+main { position: relative; z-index: 2; }
+.view { display: none; }
+.view.active { display: block; }
+body.game-active header { display: none; }
+
+footer {
+  position: relative; z-index: 2; text-align: center; color: var(--muted);
+  padding: 10px var(--space-5) var(--space-6);
+}
+
+/* 底部常驻导航栏 */
+.bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: space-around; gap: 10px; flex-wrap: nowrap;
+  background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0) 35%), #0a0f1d;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 24px rgba(0,0,0,.4);
+  z-index: 10;
+  backdrop-filter: blur(10px);
+  height: calc(var(--nav-h) + var(--safe-bottom));
+  padding: var(--space-2) var(--space-3);
+  padding-bottom: var(--safe-bottom);
+}
+
+/* 游戏 / 聊天容器布局 */
+.game-wrap { padding: 0; max-width: none; min-height: calc(var(--vvh) - var(--nav-h) - 24px); }
+.game-shell { border: none; box-shadow: none; border-radius: 0; overflow: hidden; display: flex; flex-direction: column; }
+#game-container { display: flex; justify-content: center; position: relative; }
+#game-frame { display: block; width: 100%; max-width: 420px; height: calc(var(--vvh) - var(--nav-h)); border: 0; background: #000; }
+
+/* 下拉刷新 */
+#home-view { overscroll-behavior-y: contain; }
+.pull-refresh {
+  position: fixed; top: 0; left: 0; right: 0; height: 0;
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2);
+  z-index: 20; background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0));
+  color: var(--text); overflow: hidden; backdrop-filter: blur(6px);
+}
+.pull-refresh .pr-icon { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); border-top-color: transparent; }
+.pull-refresh .pr-icon.spin { animation: prspin .8s linear infinite; }
+
+/* 全屏模式：隐藏浏览器内可见的上下横幅，游戏占满屏幕 */
+body.is-fullscreen header,
+body.is-fullscreen footer,
+body.is-fullscreen .bottom-nav,
+body.is-fullscreen #acct-fab { display: none !important; }
+body.is-fullscreen main { padding-bottom: 0 !important; }
+body.is-fullscreen #game-frame { height: 100dvh !important; }
+body.is-fullscreen #game-container,
+body.is-fullscreen #game-view .chat-wrap,
+body.is-fullscreen #game-view .chat-card { padding: 0 !important; margin: 0 !important; height: 100dvh !important; }
+
+@media (max-width: 480px) {
+  header { padding-top: calc(24px + var(--safe-top)); }
+}

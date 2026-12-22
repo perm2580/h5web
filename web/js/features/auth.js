@@ -1,0 +1,115 @@
+// 登录 / 注册 / 退出、会话校验与账号中心入口
+import { api } from '../core/api.js';
+import { state, setAuth, clearAuth, isLogged } from '../core/state.js';
+import { STORAGE_KEYS } from '../core/constants.js';
+import * as store from '../core/store.js';
+import { $, $$ } from '../core/dom.js';
+import { emit, on } from '../core/events.js';
+import { openModal, closeModal, closeAllModals } from '../ui/modal.js';
+import { toast } from '../ui/toast.js';
+
+let mode = 'login';
+
+function updateFab() {
+  const fab = $('#acct-fab');
+  if (!fab) return;
+  let badge = fab.querySelector('.badge-logged');
+  if (isLogged() && !badge) {
+    badge = document.createElement('span');
+    badge.className = 'badge-logged';
+    fab.appendChild(badge);
+  } else if (!isLogged() && badge) {
+    badge.remove();
+  }
+}
+
+function setMode(m) {
+  mode = m;
+  $('#tab-login').classList.toggle('active', m === 'login');
+  $('#tab-register').classList.toggle('active', m === 'register');
+  $('#acct-submit').textContent = m === 'login' ? '登录' : '注册';
+  $('#acct-msg').textContent = '';
+}
+
+export function openLogin() {
+  closeAllModals();
+  $('#acct-msg').textContent = '';
+  setMode('login');
+  openModal('login-mask');
+}
+
+export function openAccountCenter() {
+  if (!isLogged()) { openLogin(); return; }
+  $('#center-username').textContent = state.user || store.getLocal(STORAGE_KEYS.USER) || '--';
+  openModal('center-mask');
+  emit('center:open');
+}
+
+async function submitAuth() {
+  const u = ($('#acct-user').value || '').trim();
+  const p = $('#acct-pass').value || '';
+  const msg = $('#acct-msg');
+  if (!u || !p) { msg.textContent = '请填写用户名和密码'; return; }
+  const btn = $('#acct-submit');
+  btn.disabled = true;
+  msg.textContent = '处理中…';
+  try {
+    const r = await api('POST', mode === 'login' ? '/api/login' : '/api/register',
+      { username: u, password: p }, { noAuth: true });
+    if (r.ok && r.token) {
+      $('#acct-pass').value = '';
+      setAuth(r.username, r.token);
+      updateFab();
+      closeModal('login-mask');
+      emit('auth:success', { username: r.username, token: r.token, justRegistered: mode === 'register' });
+      $('#center-username').textContent = r.username;
+      openModal('center-mask');
+      emit('center:open');
+    } else {
+      msg.textContent = r.error || '操作失败';
+    }
+  } catch (err) {
+    msg.textContent = '网络错误，请重试';
+  }
+  btn.disabled = false;
+}
+
+export async function doLogout() {
+  // 退出前把当前存档上传一次，避免最后几秒的进度丢失
+  if (isLogged()) {
+    try { await api('POST', '/api/save', { data: store.allLocalEntries() }); } catch (err) {}
+    try { await api('POST', '/api/logout', {}); } catch (err) {}
+  }
+  emit('auth:logout');
+  clearAuth();
+  updateFab();
+  closeAllModals();
+  toast('已退出登录');
+}
+
+export function initAuth() {
+  $('#tab-login').addEventListener('click', () => setMode('login'));
+  $('#tab-register').addEventListener('click', () => setMode('register'));
+  $('#acct-submit').addEventListener('click', submitAuth);
+  $('#acct-close').addEventListener('click', () => closeModal('login-mask'));
+  $('#acct-pass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+  $('#acct-user').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+  $('#nav-account').addEventListener('click', openAccountCenter);
+  $('#acct-fab').addEventListener('click', openAccountCenter);
+  $('#center-logout').addEventListener('click', doLogout);
+  $('#center-close').addEventListener('click', () => closeModal('center-mask'));
+
+  on('auth:expired', () => {
+    updateFab();
+    closeAllModals();
+    toast('登录已失效，请重新登录', 'error');
+  });
+
+  updateFab();
+  if (isLogged()) {
+    api('GET', '/api/me').then(r => {
+      if (!r.ok) { clearAuth(); updateFab(); }
+      else { state.user = r.username; $('#center-username').textContent = r.username; }
+    });
+  }
+}

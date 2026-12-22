@@ -1,0 +1,43 @@
+/* 设计令牌：颜色、间距、圆角、字体、动效与安全区 */
+:root {
+  --bg-0: #0a0d14;
+  --bg-1: #0f1320;
+  --surface-0: #0a0f1d;
+  --surface-1: #0f1526;
+  --surface-2: #141b2e;
+  --neon-1: #00e0ff;
+  --neon-2: #ff00aa;
+  --neon-3: #87ff65;
+  --accent: #4cd2b5;
+  --danger: #ff8aa0;
+  --text: #e8f0ff;
+  --muted: #8aa0c6;
+  --line: rgba(255, 255, 255, .12);
+  --line-soft: rgba(255, 255, 255, .08);
+
+  --nav-h: 66px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-sm: 8px;
+  --radius-btn: 10px;
+  --radius-md: 12px;
+  --radius-card: 16px;
+  --radius-panel: 20px;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --dur-fast: .15s;
+  --dur-base: .25s;
+  --dur-twinkle: 8s;
+  --dur-shimmer: 1.2s;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --vvh: 100dvh;
+}

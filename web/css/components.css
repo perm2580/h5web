@@ -1,0 +1,183 @@
+/* 卡片网格、按钮、徽章、分类标签、输入框、历史项与聊天气泡 */
+.grid {
+  position: relative; z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-5);
+  padding: var(--space-5);
+  max-width: 1200px;
+  margin: 0 auto var(--space-6);
+}
+
+.card {
+  --glow: rgba(0,224,255,.55);
+  --glow-2: rgba(255,0,170,.45);
+  position: relative;
+  display: flex; flex-direction: column;
+  border-radius: var(--radius-card); color: var(--text);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 60%),
+    radial-gradient(120% 100% at 0% 0%, rgba(0,224,255,.08), transparent 60%),
+    radial-gradient(120% 100% at 100% 100%, rgba(255,0,170,.08), transparent 60%),
+    linear-gradient(180deg, var(--surface-1), var(--surface-0));
+  border: 1px solid var(--line-soft);
+  box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+  overflow: hidden;
+  transition: transform var(--dur-base) ease, box-shadow var(--dur-base) ease, border-color var(--dur-base) ease;
+}
+.card::before {
+  content: ""; position: absolute; inset: -1px; border-radius: var(--radius-card); padding: 1px;
+  background: linear-gradient(135deg, var(--neon-1), transparent 30%),
+              linear-gradient(315deg, var(--neon-2), transparent 30%),
+              linear-gradient(90deg, transparent, rgba(255,255,255,.06));
+  -webkit-mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+  mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  pointer-events: none; opacity: .35; transition: opacity var(--dur-base) ease;
+}
+.card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255,255,255,.15);
+  box-shadow: 0 16px 36px rgba(0,0,0,.5), 0 0 24px var(--glow-2);
+}
+.card:hover::before { opacity: .65; }
+.card.hidden { display: none !important; }
+
+.card-preview {
+  position: relative; height: 50%; min-height: 140px;
+  background: linear-gradient(135deg, rgba(0,224,255,.12), rgba(255,0,170,.12));
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+}
+.card-preview::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.15) 0%, rgba(0,0,0,.3) 60%, rgba(0,0,0,0) 100%);
+  pointer-events: none;
+}
+.hot-tag, .new-tag {
+  position: absolute; top: var(--space-2); left: var(--space-2); z-index: 10;
+  color: #fff; font-size: 12px; font-weight: bold; padding: 4px 8px;
+  border-radius: 4px; transform: rotate(-5deg); box-shadow: 0 2px 4px rgba(0,0,0,.3);
+}
+.hot-tag { background: linear-gradient(135deg, #ff4d4f, #ff7a45); }
+.new-tag { background: linear-gradient(135deg, #2ed573, #1e90ff); }
+
+.badge {
+  width: 44px; height: 44px; flex: none; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; letter-spacing: .02em; color: #051018;
+  font-size: clamp(14px, 2.6vw, 18px);
+  background: linear-gradient(135deg, #6bdcff, #f8a6ff);
+  filter: saturate(120%) brightness(110%);
+  box-shadow: inset 0 0 24px rgba(255,255,255,.25), 0 4px 12px rgba(0,0,0,.35);
+}
+.badge-01 { background: linear-gradient(135deg, #00e0ff, #7a00ff); }
+.badge-02 { background: linear-gradient(135deg, #ff8a00, #ff0040); }
+.badge-03 { background: linear-gradient(135deg, #8dff1a, #00c897); }
+.badge-04 { background: linear-gradient(135deg, #ffd400, #ff2aa1); }
+.badge-05 { background: linear-gradient(135deg, #2a7cff, #ff4fb3); }
+
+.name { font-size: 18px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 0 8px rgba(0,224,255,.2); }
+.hint { color: var(--muted); font-size: 12px; }
+.card-info { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 14px var(--space-4); }
+
+.play-btn {
+  display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
+  padding: 10px 14px; border-radius: var(--radius-md); border: 0;
+  color: #fff; font-weight: 700; letter-spacing: .02em; cursor: pointer;
+  background: linear-gradient(135deg, var(--neon-1), var(--neon-2));
+  box-shadow: 0 8px 20px rgba(0,224,255,.3), 0 6px 18px rgba(255,0,170,.25);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-base) ease;
+  text-decoration: none; touch-action: manipulation;
+}
+.play-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0,224,255,.35), 0 10px 24px rgba(255,0,170,.3); text-decoration: none; }
+
+/* 分类筛选与搜索 */
+.category-bar {
+  display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-3) var(--space-4);
+  overflow-x: auto; -webkit-overflow-scrolling: touch; justify-content: center;
+}
+.cat-btn {
+  padding: 6px 10px; border-radius: 16px; background: rgba(255,255,255,.08);
+  color: #ddd; font-size: 14px; cursor: pointer; border: 1px solid var(--line);
+}
+.cat-btn.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+.search-bar { max-width: 1200px; margin: 0 auto; padding: 0 var(--space-4); display: flex; gap: var(--space-2); }
+.search-input {
+  flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: var(--radius-btn);
+  border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--text); font-size: 14px; outline: none;
+}
+.search-input:focus { border-color: var(--neon-1); }
+.search-input::placeholder { color: var(--muted); }
+
+/* 历史 */
+.history-actions { display: flex; justify-content: flex-end; padding: 0 var(--space-4); }
+.text-btn { background: none; border: 0; color: var(--muted); cursor: pointer; text-decoration: underline; font-size: 14px; padding: 10px 0; }
+.text-btn:hover { color: var(--text); }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 12px; background: rgba(255,255,255,.08); color: #ddd; font-size: 12px; border: 1px solid var(--line); }
+.empty-hint { padding: 12px var(--space-4); color: var(--muted); font-size: 14px; }
+
+/* 骨架屏 */
+.skeleton .card { pointer-events: none; }
+.skeleton .card-preview,
+.skeleton .name,
+.skeleton .hint {
+  background: linear-gradient(90deg, rgba(255,255,255,.06) 0, rgba(255,255,255,.12) 50%, rgba(255,255,255,.06) 100%);
+  background-size: 200% 100%; animation: shimmer var(--dur-shimmer) linear infinite;
+}
+.skeleton .name, .skeleton .hint { color: transparent; border-radius: 6px; min-height: 14px; }
+
+/* 聊天室 */
+.chat-wrap { position: relative; z-index: 2; padding: var(--space-4); max-width: 1000px; margin: 0 auto; min-height: calc(var(--vvh) - var(--nav-h) - 24px); display: flex; }
+.chat-card {
+  border-radius: var(--radius-card); background: linear-gradient(180deg, var(--surface-1), var(--surface-0));
+  border: 1px solid var(--line-soft); box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+  overflow: hidden; display: flex; flex-direction: column; flex: 1 1 auto; min-height: inherit;
+}
+.chat-header { padding: 14px var(--space-4); font-weight: 700; letter-spacing: .02em; background: linear-gradient(135deg, rgba(0,224,255,.12), rgba(255,0,170,.12)); border-bottom: 1px solid var(--line-soft); }
+.messages { flex: 1 1 auto; min-height: 220px; overflow: auto; padding: 12px var(--space-4); display: flex; flex-direction: column; gap: 10px; }
+.msg { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line-soft); }
+.msg .meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.msg .content { font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.chat-input { display: grid; grid-template-columns: 160px 1fr auto; gap: 10px; padding: 12px var(--space-4); border-top: 1px solid var(--line-soft); flex: none; padding-bottom: calc(12px + var(--safe-bottom)); }
+.chat-input input { height: 44px; border-radius: var(--radius-btn); border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--text); padding: 8px 10px; font-size: 16px; }
+.chat-input button { height: 44px; border-radius: var(--radius-btn); border: 0; padding: 0 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--neon-1), var(--neon-2)); box-shadow: 0 8px 20px rgba(0,224,255,.3); cursor: pointer; touch-action: manipulation; }
+.chat-hint { padding: 8px var(--space-4) var(--space-4); color: var(--muted); font-size: 12px; }
+
+/* 底部导航按钮 */
+.nav-item {
+  flex: 1; max-width: 240px; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  border-radius: 14px; cursor: pointer; user-select: none; border: 1px solid var(--line);
+  color: var(--text); font-weight: 700;
+  background: linear-gradient(135deg, rgba(0,224,255,.08), rgba(255,0,170,.08));
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-base) ease, background var(--dur-base) ease, opacity var(--dur-base) ease;
+}
+.nav-item:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0,0,0,.35); }
+.nav-item:active { transform: translateY(0); box-shadow: 0 6px 16px rgba(0,0,0,.3); }
+.nav-item.active { background: linear-gradient(135deg, var(--neon-1), var(--neon-2)); color: #fff; box-shadow: 0 12px 26px rgba(0,224,255,.3), 0 10px 24px rgba(255,0,170,.25); border-color: transparent; }
+.nav-item::before { content: ""; display: inline-block; margin-right: 6px; font-size: 16px; }
+.nav-item[data-view="home"]::before { content: "🏠"; }
+.nav-item[data-view="chat"]::before { content: "💬"; }
+.nav-item[data-view="history"]::before { content: "🕘"; }
+.nav-chat-narrow { flex: .55; max-width: 110px; font-size: 0; gap: 0; }
+.nav-chat-narrow::before { font-size: 16px; margin: 0; }
+.nav-fullscreen { flex: .55; max-width: 110px; }
+.nav-acct { flex: .7; max-width: 130px; }
+#nav-account::before { content: "👤"; }
+#nav-fullscreen::before { content: "⛶"; }
+#nav-refresh::before { content: "↻"; }
+
+@media (max-width: 600px) {
+  .category-bar { margin: var(--space-2) var(--space-3); }
+  .category-bar .cat-btn { font-size: 13px; }
+  .chat-input { grid-template-columns: 120px 1fr auto; }
+}
+@media (max-width: 440px) {
+  .chat-input { grid-template-columns: 1fr auto; grid-template-rows: auto auto; }
+  #chat-username { grid-column: 1 / span 2; }
+}
+@media (max-width: 480px) {
+  .badge { width: 38px; height: 38px; }
+  .name { font-size: 16px; }
+  .card-info { padding: 12px 14px; }
+}
