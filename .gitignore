@@ -1,8 +1,6 @@
 .codebuddy/
-data/users.txt
-data/sessions.json
-data/chat.json
-data/version
-data/save/
+data/*
+!data/games.json
+!data/categories.json
 **/__pycache__/
 *.pyc

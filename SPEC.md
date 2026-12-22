@@ -42,7 +42,7 @@
 ## 3. 架构决策
 
 1. **同源硬约束**。首页 `http://host/` 与 iframe `http://host/game/<id>/index.html` 同协议、同主机、同端口，共享 `localStorage`。这是存档同步成立的前提。iframe 不得设置移除 `allow-same-origin` 的 `sandbox` 属性；游戏 src 使用根相对路径，禁止外域或绝对 URL。
-2. **原生 ES Modules，无构建**。入口 `<script type="module" src="/js/main.js">`，模块间以 `import`/`export` 显式声明依赖。同源直托管，零打包器。代价：`file://` 下被 CORS 拦截，必须经 http 访问。
+2. **原生 ES Modules，无构建**。入口 `<script type="module" src="/web/js/main.js">`，模块间以 `import`/`export` 显式声明依赖。同源直托管，零打包器。代价：`file://` 下被 CORS 拦截，必须经 http 访问。
 3. **游戏清单与分类由后端管理**。`GET /api/games`、`GET /api/categories`；数据落 `/data`，可写、可持久化。理由：分类需预留 CRUD，数据必须可写且受 API 管控。代价：首页依赖后端启动。
 4. **单容器双进程**。Python 后端 + nginx，tini 作为 PID1 转发信号并回收僵尸进程。后端只服务 `/api/`，静态资源全由 nginx 承担。
 
@@ -56,8 +56,8 @@
 C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 ├── SPEC.md                     本文件
 ├── VERSION                     如 20261222.1
-├── web/                        → 容器 /web/
-│   ├── index.html              页面骨架（约 3–4KB）
+├── index.html                  页面骨架（约 3–4KB）→ 容器 /index.html，用户访问时展示的首页
+├── web/                        → 容器 /web/，网页组件文件
 │   ├── css/
 │   │   ├── tokens.css
 │   │   ├── base.css
@@ -86,9 +86,9 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 │           ├── backup.js
 │           ├── categories.js     预留
 │           └── modifier.js       预留
-├── game/<id>/                  → 容器 /game/<id>/，仅 1 个示例游戏整目录
+├── game/<id>/                  → 容器 /game/<id>/，游戏本体目录（01…99），仅 1 个示例游戏整目录
 ├── app/server.py               → 容器 /app/server.py
-├── data/                       默认模板 + 本地开发数据，不打包进镜像
+├── data/                       默认模板 + 本地开发数据，不打包进镜像；可映射至容器 /data
 │   ├── games.json
 │   └── categories.json
 ├── docker/
@@ -103,16 +103,18 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 
 ```
 /
-├── /web/       前端门户（nginx root）
-├── /game/      游戏目录（alias 暴露，同源）
-├── /data/      用户数据卷
+├── index.html  首页文件（nginx root /，用户访问时展示的前端首页）
+├── /web/       网页组件文件（css/、js/）
+├── /game/      游戏本体目录（alias 暴露，同源）
+│   └── <id>/   游戏 01…99 目录
+├── /data/      用户数据卷，账号密码文件在此，可映射至其他位置
 │   ├── users.txt
 │   ├── sessions.json
 │   ├── chat.json
 │   ├── games.json
 │   ├── categories.json
 │   ├── version
-│   └── save/<user>/
+│   └── <user>/ 用户存档目录（如 /data/001、/data/abc）
 │       ├── save.json
 │       ├── hidden.json
 │       └── backups/<id>.json
@@ -220,7 +222,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 ├── games.json           游戏清单
 ├── categories.json      分类清单
 ├── version              版本号文本 YYYYMMDD.N
-└── save/<user>/
+└── <user>/              用户存档目录，直接位于 /data 下（如 001、abc）
     ├── save.json        该用户 localStorage 全量存档
     ├── hidden.json      该用户隐藏的游戏 id 列表
     └── backups/<id>.json  存档备份，最多 5 份
@@ -341,19 +343,17 @@ server {
     charset utf-8;
     client_max_body_size 10m;
     server_tokens off;
-    root /web;
+    root /;
     index index.html;
 
-    location / { try_files $uri $uri/ =404; }
+    location = / { try_files /index.html =404; add_header Cache-Control "no-cache"; }
     location = /index.html { add_header Cache-Control "no-cache"; }
-    location ~* ^/(css|js)/ { expires 1h; add_header Cache-Control "public"; }
-
+    location ^~ /web/ { expires 1h; add_header Cache-Control "public"; }
     location ^~ /game/ {
         alias /game/;
         index index.html;
         autoindex off;
     }
-
     location /api/ {
         proxy_pass http://127.0.0.1:5000;
         proxy_set_header Host $host;
@@ -361,23 +361,25 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 30s;
     }
+    location / { return 404; }
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript image/svg+xml;
 }
 ```
 
-`location /game/` 与 `alias /game/` 尾斜杠必须成对；该块内不得使用 `try_files`。`/data`、`/app` 不在 root 下，不会被静态暴露。
+`root /` 使 `/index.html` 与 `/web/` 直接命中；`location /` 返回 404，避免 `/data`（明文密码）、`/app` 被静态暴露。`location ^~ /game/` 与 `alias /game/` 尾斜杠必须成对；该块内不得使用 `try_files`。
 
 ### 10.2 Dockerfile
 
 ```dockerfile
 FROM python:3.11-alpine
 RUN apk add --no-cache nginx tini
+COPY index.html /index.html
 COPY web/ /web/
 COPY game/ /game/
 COPY app/server.py /app/server.py
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx.conf /etc/nginx/http.d/default.conf
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY data/*.json /app/defaults/
 COPY VERSION /app/version
@@ -389,7 +391,7 @@ ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 
 ### 10.3 entrypoint.sh
 
-- `mkdir -p /data/save`。
+- `mkdir -p /data`（用户存档目录直接位于 `/data/<user>`，如 `/data/001`、`/data/abc`）。
 - 缺文件则从 `/app/defaults/` 与 `/app/version` 初始化 `/data`（幂等）。
 - 后台启动 `python3 /app/server.py` 与 `nginx -g 'daemon off;'`。
 - `trap` 转发 SIGTERM/SIGINT/QUIT/HUP 给子进程。
@@ -414,7 +416,7 @@ services:
 
 ### 10.5 .dockerignore
 
-位于工作区根：`data/ .git/ *.md **/__pycache__/ *.pyc`。
+位于工作区根：`data/* !data/games.json !data/categories.json .git/ *.md **/__pycache__/ *.pyc`。
 
 ### 10.6 版本号
 
@@ -431,7 +433,7 @@ services:
 | 3 | CSS 五层 + core 七件 + ui 两件 + 瘦身 `index.html` | 门户骨架 | 起容器访问 `/`，霓虹/星空/网格/底栏/安全区正常 |
 | 4 | 逐模块移植 auth → save → games → history → chat → backup | 全部核心功能 | 浏览器点测：注册登录、存档决策五选一、隐藏、备份回滚、聊天、历史、退出 |
 | 5 | 写 `data/games.json` 单条 + `categories.json`；落地 categories/modifier 预留与 UI 占位 | 预留就位 | 首页只显示 1 个游戏；点占位按钮弹提示；现有功能不受影响 |
-| 6 | 编写 Dockerfile/nginx.conf/entrypoint.sh/.dockerignore/docker-compose.yml，构建运行 | 镜像与容器 | `/api/` 与 `/game/` 均 200；首页与 iframe 控制台验证共享同一 localStorage |
+| 6 | 编写 Dockerfile/nginx.conf/entrypoint.sh/.dockerignore/docker-compose.yml，构建运行 | 镜像与容器 | `/`、`/web/`、`/api/` 与 `/game/` 均 200；`/data` 与 `/app` 返回 404；首页与 iframe 控制台验证共享同一 localStorage |
 | 7 | 端到端回归 | 交付本地成品 | 注册→登录→决策→游玩→4 秒同步→备份回滚→聊天→隐藏→退出；重启容器后 `/data` 数据仍在 |
 
 本地开发提示：ES Modules 与 iframe 同源均需 http，`/api/` 需反代；全程用阶段 6 的容器验证。

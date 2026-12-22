@@ -4,11 +4,11 @@
 小游戏库 - 轻量账号与存档后端
 仅使用 Python 标准库，零第三方依赖。
 
-存储架构（v20261122.1 起）：
+存储架构（v20261222.1 起）：
   data/users.txt              明文用户列表：用户名 密码 存档目录（每行一个，可手动编辑）
-  data/save/<userID>/save.json      该用户游戏进度
-  data/save/<userID>/hidden.json    该用户首页隐藏的游戏 id
-  data/save/<userID>/backups/*.json 该用户存档备份（保留最近 5 份）
+  data/<userID>/save.json          该用户游戏进度
+  data/<userID>/hidden.json        该用户首页隐藏的游戏 id
+  data/<userID>/backups/*.json     该用户存档备份（保留最近 5 份）
   data/sessions.json          登录会话（重启不掉线）
   data/chat.json              聊天室记录
 
@@ -30,7 +30,6 @@ from urllib.parse import urlparse, parse_qs
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DEFAULTS_DIR = os.environ.get("DEFAULTS_DIR", "/app/defaults")
 APP_VERSION_FILE = os.environ.get("APP_VERSION_FILE", "/app/version")
-SAVE_ROOT = os.path.join(DATA_DIR, "save")
 USERS_FILE = os.path.join(DATA_DIR, "users.txt")
 SESSIONS_FILE = os.path.join(DATA_DIR, "sessions.json")
 CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
@@ -65,7 +64,7 @@ def valid_dir(d):
 
 
 def user_dir(username):
-    return os.path.join(SAVE_ROOT, USERS[username]["dir"])
+    return os.path.join(DATA_DIR, USERS[username]["dir"])
 
 
 def atomic_write(path, text):
@@ -173,10 +172,8 @@ def init_defaults():
 
 def load_all():
     init_defaults()
-    os.makedirs(DATA_DIR, exist_ok=True)
-    os.makedirs(SAVE_ROOT, exist_ok=True)
 
-    # 用户列表：用户名 密码 存档目录
+    # 用户列表：用户名 密码 存档目录（存档目录直接位于 DATA_DIR 下）
     if os.path.exists(USERS_FILE):
         with open(USERS_FILE, encoding="utf-8") as f:
             for line in f:
@@ -311,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
                 if username in USERS:
                     return self._send({"ok": False, "error": "用户名已存在"}, 400)
                 USERS[username] = {"password": password, "dir": username}
-                os.makedirs(os.path.join(SAVE_ROOT, username, "backups"), exist_ok=True)
+                os.makedirs(os.path.join(user_dir(username), "backups"), exist_ok=True)
                 SAVES[username] = {}
                 HIDDEN[username] = set()
                 BACKUPS[username] = []

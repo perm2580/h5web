@@ -2,7 +2,7 @@
 # 容器启动：初始化 /data，拉起后端与 nginx，转发信号并回收子进程
 # 不使用 wait -n（NAS 休眠/备份场景会异常退出 147）
 
-mkdir -p /data/save
+mkdir -p /data
 
 # 幂等初始化：仅补齐缺失文件，不覆盖已有用户数据
 for f in games.json categories.json; do

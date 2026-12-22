@@ -2,6 +2,7 @@ FROM python:3.11-alpine
 
 RUN apk add --no-cache nginx tini
 
+COPY index.html /index.html
 COPY web/ /web/
 COPY game/ /game/
 COPY app/server.py /app/server.py
