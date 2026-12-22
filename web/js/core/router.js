@@ -6,8 +6,9 @@ import { emit } from './events.js';
 const VIEWS = new Set(['home', 'history', 'game']); // 'chat' 已停用
 
 export function unloadGame() {
+  // 销毁 iframe 节点而非置空 src，避免同源 iframe 导航污染浏览器返回历史
   const frame = $('#game-frame');
-  if (frame) frame.src = '';
+  if (frame) frame.remove();
   document.body.classList.remove('game-active');
   if (screen.orientation && screen.orientation.unlock) {
     const p = screen.orientation.unlock();
@@ -48,14 +49,15 @@ export function navigate(view, opts = {}) {
   if (opts.unloadIframe === true) unloadGame();
 
   if (!opts.skipHash && location.hash !== `#${view}`) {
-    history.replaceState(null, '', `#${view}`);
+    // 压入历史，使浏览器/手机返回键从游戏页回到首页
+    history.pushState(null, '', `#${view}`);
   }
   updateNavLabels();
   emit('route:change', { view, prev });
 }
 
 export function initRouter() {
-  window.addEventListener('hashchange', () => {
+  const onLocationChange = () => {
     const target = location.hash.replace(/^#/, '');
     if (!VIEWS.has(target)) {
       navigate('home', { skipHash: true });
@@ -63,7 +65,16 @@ export function initRouter() {
     } else if (target !== state.view) {
       navigate(target, { skipHash: true });
     }
+  };
+  window.addEventListener('popstate', onLocationChange);
+  window.addEventListener('hashchange', onLocationChange);
+
+  // 游戏页内「返回首页」按钮：同源消息通知门户退出游戏并回首页
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin) return;
+    if (e.data && e.data.type === 'portal:home') navigate('home');
   });
+
   const initial = location.hash.replace(/^#/, '');
   const view = VIEWS.has(initial) ? initial : 'home';
   navigate(view, { skipHash: true });

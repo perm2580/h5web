@@ -157,7 +157,14 @@ export function openGame(game) {
   });
   document.body.classList.add('game-active');
 
-  const frame = $('#game-frame');
+  let frame = $('#game-frame');
+  if (!frame && $('#game-container')) {
+    frame = document.createElement('iframe');
+    frame.id = 'game-frame';
+    frame.title = '游戏';
+    frame.setAttribute('frameborder', '0');
+    $('#game-container').appendChild(frame);
+  }
   if (frame) {
     const landscape = String(game.orientation || '0') === '1';
     frame.style.maxWidth = landscape ? '100%' : '420px';
