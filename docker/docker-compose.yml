@@ -3,9 +3,9 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: h5game-portal:20261222.1
+    image: wgame:1.001
     ports:
-      - "127.0.0.1:80:80"
+      - "81:81"
     volumes:
       - ${DATA_DIR:-./data}:/data
     restart: unless-stopped

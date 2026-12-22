@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-小游戏库 - 轻量账号与存档后端
+wgame - 轻量账号与存档后端
 仅使用 Python 标准库，零第三方依赖。
 
-存储架构（v20261222.1 起）：
+存储架构（v1.001 起）：
   data/users.txt              明文用户列表：用户名 密码 存档目录（每行一个，可手动编辑）
   data/<userID>/save.json          该用户游戏进度
   data/<userID>/hidden.json        该用户首页隐藏的游戏 id
@@ -36,7 +36,7 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "20261222.1"
+FALLBACK_VERSION = "1.001"
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024

@@ -1,0 +1,62 @@
+name: Build & Push wgame Docker Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - index.html
+      - web/**
+      - app/**
+      - game/**
+      - data/*.json
+      - docker/**
+      - .github/workflows/docker-publish.yml
+
+env:
+  IMAGE_NAME: wgame
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: echo "value=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Check Docker Hub credentials
+        id: creds
+        run: |
+          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ] && [ -n "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Docker image
+        run: |
+          docker build -f docker/Dockerfile -t "${IMAGE_NAME}:${{ steps.version.outputs.value }}" .
+          if [ "${{ steps.creds.outputs.ready }}" = "true" ]; then
+            docker tag "${IMAGE_NAME}:${{ steps.version.outputs.value }}" "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:${{ steps.version.outputs.value }}"
+            docker tag "${IMAGE_NAME}:${{ steps.version.outputs.value }}" "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:latest"
+          fi
+
+      - name: Login to Docker Hub
+        if: steps.creds.outputs.ready == 'true'
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+
+      - name: Push to Docker Hub
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          docker push "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:${{ steps.version.outputs.value }}"
+          docker push "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:latest"
+
+      - name: Missing credentials notice
+        if: steps.creds.outputs.ready != 'true'
+        run: |
+          echo "::error::Docker Hub 推送未完成：请在 GitHub 仓库 Settings → Secrets and variables → Actions 配置 DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN 后重新运行工作流"
+          exit 1

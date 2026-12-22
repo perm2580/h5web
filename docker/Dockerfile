@@ -14,5 +14,5 @@ COPY VERSION /app/version
 RUN chmod +x /entrypoint.sh
 
 VOLUME /data
-EXPOSE 80
+EXPOSE 81
 ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]

@@ -57,7 +57,7 @@
 ```
 C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 ├── SPEC.md                     本文件
-├── VERSION                     如 20261222.1
+├── VERSION                     如 1.001
 ├── index.html                  页面骨架（约 3–4KB）→ 容器 /index.html，用户访问时展示的首页
 ├── web/                        → 容器 /web/，网页组件文件
 │   ├── css/
@@ -341,7 +341,7 @@ deleteCategory(id)
 
 ```nginx
 server {
-    listen 80;
+    listen 81;
     charset utf-8;
     client_max_body_size 10m;
     server_tokens off;
@@ -387,7 +387,7 @@ COPY data/*.json /app/defaults/
 COPY VERSION /app/version
 RUN chmod +x /entrypoint.sh
 VOLUME /data
-EXPOSE 80
+EXPOSE 81
 ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 ```
 
@@ -407,8 +407,8 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: h5game-portal:20261222.1
-    ports: ["80:80"]
+    image: wgame:1.001
+    ports: ["81:81"]
     volumes:
       - ${DATA_DIR:-./data}:/data
     restart: unless-stopped
@@ -422,7 +422,7 @@ services:
 
 ### 10.6 版本号
 
-格式 `YYYYMMDD.N`，如 `20261222.1`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 tag 使用同值。
+当前版本 `1.001`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
