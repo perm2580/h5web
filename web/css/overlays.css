@@ -125,16 +125,7 @@
 .bk-row .bk-time { flex: 1; }
 .bk-row button { padding: 5px 12px; font-size: 12px; cursor: pointer; border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1); border-radius: 7px; }
 
-/* 修改器 / 分类管理占位浮窗 */
-#mod-fab {
-  position: fixed; right: 14px; bottom: calc(96px + var(--safe-bottom)); z-index: 2500;
-  width: 50px; height: 50px; border-radius: 50%; display: none; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #ff0f7b, #f89b29); color: #fff; border: none; font-size: 22px;
-  box-shadow: 0 8px 24px rgba(255,15,123,.45); cursor: pointer;
-}
-body.game-active #mod-fab { display: flex; }
-body.is-fullscreen #mod-fab { bottom: calc(16px + var(--safe-bottom)); }
-.mod-empty { font-size: 12px; opacity: .7; line-height: 1.7; padding: 8px 0; }
+/* 分类管理占位浮窗 */
 .placeholder-card { padding: 16px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px dashed var(--line); margin-top: 8px; }
 .placeholder-card b { color: var(--neon-1); }
 

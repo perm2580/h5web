@@ -2,17 +2,6 @@ name: Build & Push wgame Docker Image
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - VERSION
-      - index.html
-      - web/**
-      - app/**
-      - game/**
-      - data/*.json
-      - docker/**
-      - .github/workflows/docker-publish.yml
 
 env:
   IMAGE_NAME: wgame

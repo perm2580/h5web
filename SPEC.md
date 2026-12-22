@@ -6,6 +6,8 @@
 > 本文件是自包含规格。执行方无需访问会话记录或参考源仓库即可开工，仅示例游戏产物需从参考源获取。
 >
 > **实现调整记录（20261222.1）**：聊天室前端模块已注释停用（后端 `/api/chat` 保留备用）；账号入口仅保留底部 tab 栏「账号」，右上角悬浮按钮已注释停用；`.chat-wrap`/`.chat-card` 样式因被 `#game-view` 复用而保留。
+>
+> **实现调整记录（1.001）**：前端访问端口改为 81，门户与镜像统一命名 `wgame`；移除数值修改器模块（`modifier.js`、tab、占位区块与 `#mod-fab` 按钮）。
 
 ---
 
@@ -34,7 +36,6 @@
 | 功能-账号中心 | 存档同步、导出导入、游戏显示管理、备份回滚 | 实现 |
 | 功能-历史 | 最近游玩记录 | 实现 |
 | 功能-聊天室 | 消息收发与轮询 | 实现 |
-| 功能-修改器 | 依赖具体游戏存档格式，游戏未定 | 预留接口，不实现 |
 | 功能-分类管理 | 分类创建/删除/修改、游戏归属分类 | 预留契约与 UI 占位，不实现 |
 | 游戏数据 | 仅 1 个示例游戏，其余入口不进首页 | 实现 |
 | 推送/镜像上传 | 无 | 不执行 |
@@ -86,8 +87,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 │           ├── history.js
 │           ├── chat.js
 │           ├── backup.js
-│           ├── categories.js     预留
-│           └── modifier.js       预留
+│           └── categories.js     预留
 ├── game/<id>/                  → 容器 /game/<id>/，游戏本体目录（01…99），仅 1 个示例游戏整目录
 ├── app/server.py               → 容器 /app/server.py
 ├── data/                       默认模板 + 本地开发数据，不打包进镜像；可映射至容器 /data
@@ -135,7 +135,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 | `web/css/base.css` | reset、星空背景、霓虹鼠标跟随层、滚动条、通用排版 |
 | `web/css/layout.css` | header、view 切换、footer、bottom-nav、移动端安全区 |
 | `web/css/components.css` | 卡片网格、`.play-btn`、按钮、徽章、分类标签、输入框、历史项、聊天气泡 |
-| `web/css/overlays.css` | 登录注册、存档决策、账号中心、备份列表、修改器占位、toast |
+| `web/css/overlays.css` | 登录注册、存档决策、账号中心、备份列表、分类占位、toast |
 
 ### 5.2 JS core
 
@@ -167,7 +167,6 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 | `web/js/features/chat.js` | `GET/POST /api/chat`、轮询、`chat_username` | 实现 |
 | `web/js/features/backup.js` | `GET /api/backups`、`POST /api/backup`、`POST /api/restore` | 实现 |
 | `web/js/features/categories.js` | `listCategories/createCategory/updateCategory/deleteCategory`；遇 501 提示「分类管理即将开放」 | 预留 |
-| `web/js/features/modifier.js` | `registerModifier/getModifier/openModifier` | 预留 |
 
 ### 5.5 其他
 
@@ -292,10 +291,6 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 ### 8.3 预留接口
 
 ```js
-registerModifier(gameId, { read(saveObj), write(saveObj, patch), schema })
-getModifier(gameId)
-openModifier(gameId)
-
 listCategories()
 createCategory({ name, sort })
 updateCategory(id, patch)
@@ -434,7 +429,7 @@ services:
 | 2 | 迁移 `server.py` 到 `app/server.py`；DATA_DIR 可配；加 games/categories 只读接口与 501 骨架；模板初始化 | 可独立运行的后端 | 本地 `python app/server.py`，curl 测 register/login/save/hidden/backup/chat/version/games |
 | 3 | CSS 五层 + core 七件 + ui 两件 + 瘦身 `index.html` | 门户骨架 | 起容器访问 `/`，霓虹/星空/网格/底栏/安全区正常 |
 | 4 | 逐模块移植 auth → save → games → history → chat → backup | 全部核心功能 | 浏览器点测：注册登录、存档决策五选一、隐藏、备份回滚、聊天、历史、退出 |
-| 5 | 写 `data/games.json` 单条 + `categories.json`；落地 categories/modifier 预留与 UI 占位 | 预留就位 | 首页只显示 1 个游戏；点占位按钮弹提示；现有功能不受影响 |
+| 5 | 写 `data/games.json` 单条 + `categories.json`；落地 categories 预留与 UI 占位 | 预留就位 | 首页只显示 1 个游戏；点占位按钮弹提示；现有功能不受影响 |
 | 6 | 编写 Dockerfile/nginx.conf/entrypoint.sh/.dockerignore/docker-compose.yml，构建运行 | 镜像与容器 | `/`、`/web/`、`/api/` 与 `/game/` 均 200；`/data` 与 `/app` 返回 404；首页与 iframe 控制台验证共享同一 localStorage |
 | 7 | 端到端回归 | 交付本地成品 | 注册→登录→决策→游玩→4 秒同步→备份回滚→聊天→隐藏→退出；重启容器后 `/data` 数据仍在 |
 
