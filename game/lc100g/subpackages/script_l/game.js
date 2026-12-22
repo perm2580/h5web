@@ -11189,7 +11189,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     var e = i.prototype;
                     return e.create = function(n) {
                         var t = this;
-                        this._adInstance && this.destory(), this._adInstance = window.wx.createCustomAd({
+                        this._adInstance && this.destory(), this._adInstance = { onLoad: function(){}, onClose: function(){}, onError: function(){} }; // 微信原生广告已去除
                             adUnitId: this._config.adUnitId,
                             adIntervals: 30 | this._config.adIntervals,
                             style: this._config.style
@@ -27020,38 +27020,9 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, a.initNative = function() {
                         t.prototype.initNative.call(this)
                     }, a.showScoreUI = function(t) {}, a.authorizeUserInfo = function(t) {
-                        var i = this;
-                        window.wx.getSetting({
-                            success: function(n) {
-                                if (n.authSetting["scope.userInfo"]) window.wx.getUserInfo({
-                                    success: function(n) {
-                                        console.log(($ppgxb216x[927]), JSON.stringify(n)), n.userInfo.nickName = ($ppgxb216x[507]) + rd.Utils.getLimitDigitString(rd.GameDataModel.userInfo.userId, 6, !1), i.updateUserInfo(n.userInfo), null == t || null == t.callback || t.callback()
-                                    }
-                                });
-                                else {
-                                    console.log(($ppgxb216x[856]), i._systemInfo.windowWidth, i._systemInfo.windowHeight);
-                                    var e = window.wx.createUserInfoButton({
-                                        type: ($ppgxb216x[557]),
-                                        text: "",
-                                        style: {
-                                            left: 0,
-                                            top: 0,
-                                            width: i._systemInfo.windowWidth,
-                                            height: i._systemInfo.windowHeight,
-                                            lineHeight: 0,
-                                            backgroundColor: ($ppgxb216x[1590]),
-                                            color: ($ppgxb216x[1590]),
-                                            textAlign: ($ppgxb216x[1353]),
-                                            fontSize: 20
-                                        }
-                                    });
-                                    e.onTap((function(n) {
-                                        n && n.userInfo ? (console.log(($ppgxb216x[216]), JSON.stringify(n)), i.updateUserInfo(n.userInfo)) : console.log(($ppgxb216x[217]) + JSON.stringify(n)), null == t || null == t.callback || t.callback(), e.destroy()
-                                    }))
-                                }
-                            }
-                        })
-                    }, a._shareVido = function(t) {
+                        // 微信用户信息授权已去除，直接从前端网页获取用户名/头像
+                        null == t || null == t.callback || t.callback();
+                    }_shareVido = function(t) {
                         var i = "",
                             n = "",
                             e = t.id || 0;
@@ -30063,17 +30034,9 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                             complete: function() {}
                         })
                     }, o._gotoMiniGameByAppid = function(t) {
-                        s.debug(($ppgxb216x[785]) + t.packName), this._api.navigateToMiniGame({
-                            pkgName: t.packName,
-                            success: function() {
-                                s.debug(($ppgxb216x[739]))
-                            },
-                            fail: function(t) {
-                                s.debug(JSON.stringify(t))
-                            },
-                            complete: function() {}
-                        })
-                    }, o._vibrateShort = function(t) {
+                        // 微信跳转小程序已去除，Web端不支持
+                        null == t || null == t.success || t.success();
+                    }_vibrateShort = function(t) {
                         void 0 === t && (t = 50), 100 != t ? this.vibrate(t) : this.vibrateStrong()
                     }, o.vibrateStrong = function() {
                         this._api.vibrateLong({
@@ -35191,38 +35154,9 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }(), a.showGameClubBtn = function(t) {
                         this.gameClubBtn && (t ? (console.log(($ppgxb216x[1409])), this.gameClubBtn.show()) : (console.log(($ppgxb216x[234])), this.gameClubBtn.hide()))
                     }, a.authorizeUserInfo = function(t) {
-                        var e = this;
-                        window.wx.getSetting({
-                            success: function(n) {
-                                if (n.authSetting["scope.userInfo"]) window.wx.getUserInfo({
-                                    success: function(n) {
-                                        r.log(($ppgxb216x[927]), JSON.stringify(n)), e.updateUserInfo(n.userInfo), null == t || null == t.callback || t.callback()
-                                    }
-                                });
-                                else {
-                                    console.log(($ppgxb216x[856]), e._systemInfo.windowWidth, e._systemInfo.windowHeight);
-                                    var i = window.wx.createUserInfoButton({
-                                        type: ($ppgxb216x[557]),
-                                        text: "",
-                                        style: {
-                                            left: 0,
-                                            top: 0,
-                                            width: e._systemInfo.windowWidth,
-                                            height: e._systemInfo.windowHeight,
-                                            lineHeight: 0,
-                                            backgroundColor: ($ppgxb216x[1590]),
-                                            color: ($ppgxb216x[1590]),
-                                            textAlign: ($ppgxb216x[1353]),
-                                            fontSize: 20
-                                        }
-                                    });
-                                    i.onTap((function(n) {
-                                        n && n.userInfo ? (r.log(($ppgxb216x[216]), JSON.stringify(n)), e.updateUserInfo(n.userInfo)) : console.log(($ppgxb216x[217]) + JSON.stringify(n)), null == t || null == t.callback || t.callback(), i.destroy()
-                                    }))
-                                }
-                            }
-                        })
-                    }, a._createShortcutInstalled = function(t) {
+                        // 微信用户信息授权已去除，直接从前端网页获取用户名/头像
+                        null == t || null == t.callback || t.callback();
+                    }_createShortcutInstalled = function(t) {
                         var e, n, i = this;
                         (null == (e = this._api) ? void 0 : e.checkIsAddedToMyMiniProgram) && (null == (n = this._api) || n.checkIsAddedToMyMiniProgram({
                             success: function(t) {
@@ -35297,7 +35231,8 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                             complete: function() {}
                         }))
                     }, a._gotoMiniGameByAppid = function(t) {
-                        console.log(($ppgxb216x[738]), t), window.wx.navigateToMiniProgram({
+                        // 微信跳转小程序已去除，Web 端不支持
+                        null == t || null == t.success || t.success();
                             appId: t.appid,
                             path: t.path,
                             success: function(e) {

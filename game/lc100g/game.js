@@ -1,4 +1,85 @@
-define("@swc/runtime/_instanceof.js", function(require, module, exports) {
+;(function(){
+    // 补充其余未覆盖的微信API为空实现，避免Web环境报错
+    var _emptyFn = function(){};
+    var _nullObj = function(){ return null; };
+    var _emptyObj = function(){ return {}; };
+    
+    if(window.wx){
+        // 加速度计
+        window.wx.onAccelerometerChange = window.wx.onAccelerometerChange || _emptyFn;
+        window.wx.startAccelerometer = window.wx.startAccelerometer || _emptyFn;
+        window.wx.stopAccelerometer = window.wx.stopAccelerometer || _emptyFn;
+        
+        // 设备方向
+        window.wx.onDeviceOrientationChange = window.wx.onDeviceOrientationChange || _emptyFn;
+        
+        // 网络
+        window.wx.getNetworkType = window.wx.getNetworkType || _emptyFn;
+        
+        // 图片
+        window.wx.createImage = window.wx.createImage || function(){ return new Image(); };
+        
+        // 数据上下文
+        window.wx.getOpenDataContext = window.wx.getOpenDataContext || _nullObj;
+        
+        // 存储信息
+        window.wx.getStorageInfoSync = window.wx.getStorageInfoSync || _emptyObj;
+        
+        // 分包
+        window.wx.loadSubpackage = window.wx.loadSubpackage || function(){ return null; };
+        
+        // 广告状态
+        window.wx.getDirectAdStatusSync = window.wx.getDirectAdStatusSync || _nullObj;
+        window.wx.onDirectAdStatusChange = window.wx.onDirectAdStatusChange || _emptyFn;
+        
+        // 应用生命周期
+        window.wx.onAppShow = window.wx.onAppShow || _emptyFn;
+        window.wx.onAppHide = window.wx.onAppHide || _emptyFn;
+        
+        // 触摸
+        window.wx.onTouchCancel = window.wx.onTouchCancel || _emptyFn;
+        window.wx.onTouchEnd = window.wx.onTouchEnd || _emptyFn;
+        window.wx.onTouchMove = window.wx.onTouchMove || _emptyFn;
+        window.wx.onTouchStart = window.wx.onTouchStart || _emptyFn;
+        
+        // min
+        window.wx.min = window.wx.min || Math.min;
+    }
+})();;(function(){
+    // Cocos 渲染：wx.createCanvas -> 标准 canvas 元素
+    if(window.wx && !window.wx.createCanvas){
+        window.wx.createCanvas = function(){
+            var c = document.createElement('canvas');
+            c.getBoundingClientRect = function(){
+                return { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
+            };
+            return c;
+        };
+    }
+})();;(function(){
+    if(!window.wx) window.wx = {};
+    // === 游戏不联网，注释掉网络相关API ===
+    window.wx.request = function(){};
+    window.wx.connectSocket = function(){ return null; };
+    // === 文件下载系统注释掉（无可下载内容） ===
+    window.wx.downloadFile = function(){ return null; };
+    window.wx.saveFile = function(){};
+    window.wx.getFileSystemManager = function(){ return null; };
+    // === 微信启动/账号信息注释掉 ===
+    window.wx.getLaunchOptionsSync = function(){ return {}; };
+    window.wx.getAccountInfoSync = function(){ return {}; };
+    // === 用户数据路径注释掉（Web无本地文件系统） ===
+    if(!window.wx.env) window.wx.env = {};
+    window.wx.env.USER_DATA_PATH = "";
+    // === 生命周期注释掉 ===
+    window.wx.onShow = function(){};
+    window.wx.onHide = function(){};
+    // === 保留核心API（不覆盖） ===
+    // wx.getStorageSync / setStorageSync / removeStorageSync / clearStorageSync
+    // wx.createInnerAudioContext
+    // wx.getSystemInfoSync
+    // wx.createCanvas (由Cocos渲染层处理)
+})();define("@swc/runtime/_instanceof.js", function(require, module, exports) {
     "use strict";
 
     function _instanceof(n, t) {
