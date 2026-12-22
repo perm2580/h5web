@@ -8,7 +8,7 @@ import { initAuth } from './features/auth.js';
 import { initSave } from './features/save.js';
 import { initGames, loadGames } from './features/games.js';
 import { initHistory } from './features/history.js';
-import { initChat } from './features/chat.js';
+// import { initChat } from './features/chat.js'; // 聊天室模块已停用
 import { initBackup } from './features/backup.js';
 import { initCategories } from './features/categories.js';
 import { initModifier } from './features/modifier.js';
@@ -112,7 +112,7 @@ function bootstrap() {
   initSave();
   initGames();
   initHistory();
-  initChat();
+  // initChat(); // 聊天室模块已停用
   initBackup();
   initCategories();
   initModifier();

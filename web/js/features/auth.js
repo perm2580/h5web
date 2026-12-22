@@ -10,14 +10,15 @@ import { toast } from '../ui/toast.js';
 
 let mode = 'login';
 
-function updateFab() {
-  const fab = $('#acct-fab');
-  if (!fab) return;
-  let badge = fab.querySelector('.badge-logged');
+// 登录状态绿点挂在底部 tab 栏「账号」按钮上
+function updateAccountBadge() {
+  const nav = $('#nav-account');
+  if (!nav) return;
+  let badge = nav.querySelector('.badge-logged');
   if (isLogged() && !badge) {
     badge = document.createElement('span');
     badge.className = 'badge-logged';
-    fab.appendChild(badge);
+    nav.appendChild(badge);
   } else if (!isLogged() && badge) {
     badge.remove();
   }
@@ -59,7 +60,7 @@ async function submitAuth() {
     if (r.ok && r.token) {
       $('#acct-pass').value = '';
       setAuth(r.username, r.token);
-      updateFab();
+      updateAccountBadge();
       closeModal('login-mask');
       emit('auth:success', { username: r.username, token: r.token, justRegistered: mode === 'register' });
       $('#center-username').textContent = r.username;
@@ -82,7 +83,7 @@ export async function doLogout() {
   }
   emit('auth:logout');
   clearAuth();
-  updateFab();
+  updateAccountBadge();
   closeAllModals();
   toast('已退出登录');
 }
@@ -95,20 +96,20 @@ export function initAuth() {
   $('#acct-pass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
   $('#acct-user').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
   $('#nav-account').addEventListener('click', openAccountCenter);
-  $('#acct-fab').addEventListener('click', openAccountCenter);
+  // $('#acct-fab').addEventListener('click', openAccountCenter); // 右上角按钮已停用
   $('#center-logout').addEventListener('click', doLogout);
   $('#center-close').addEventListener('click', () => closeModal('center-mask'));
 
   on('auth:expired', () => {
-    updateFab();
+    updateAccountBadge();
     closeAllModals();
     toast('登录已失效，请重新登录', 'error');
   });
 
-  updateFab();
+  updateAccountBadge();
   if (isLogged()) {
     api('GET', '/api/me').then(r => {
-      if (!r.ok) { clearAuth(); updateFab(); }
+      if (!r.ok) { clearAuth(); updateAccountBadge(); }
       else { state.user = r.username; $('#center-username').textContent = r.username; }
     });
   }

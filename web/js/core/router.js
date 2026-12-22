@@ -3,7 +3,7 @@ import { state } from './state.js';
 import { $, $$ } from './dom.js';
 import { emit } from './events.js';
 
-const VIEWS = new Set(['home', 'history', 'chat', 'game']);
+const VIEWS = new Set(['home', 'history', 'game']); // 'chat' 已停用
 
 export function unloadGame() {
   const frame = $('#game-frame');
@@ -57,8 +57,15 @@ export function navigate(view, opts = {}) {
 export function initRouter() {
   window.addEventListener('hashchange', () => {
     const target = location.hash.replace(/^#/, '');
-    if (VIEWS.has(target) && target !== state.view) navigate(target, { skipHash: true });
+    if (!VIEWS.has(target)) {
+      navigate('home', { skipHash: true });
+      history.replaceState(null, '', '#home');
+    } else if (target !== state.view) {
+      navigate(target, { skipHash: true });
+    }
   });
   const initial = location.hash.replace(/^#/, '');
-  navigate(VIEWS.has(initial) ? initial : 'home', { skipHash: true });
+  const view = VIEWS.has(initial) ? initial : 'home';
+  navigate(view, { skipHash: true });
+  if (initial !== view) history.replaceState(null, '', `#${view}`);
 }

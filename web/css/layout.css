@@ -60,8 +60,7 @@ footer {
 /* 全屏模式：隐藏浏览器内可见的上下横幅，游戏占满屏幕 */
 body.is-fullscreen header,
 body.is-fullscreen footer,
-body.is-fullscreen .bottom-nav,
-body.is-fullscreen #acct-fab { display: none !important; }
+body.is-fullscreen .bottom-nav { display: none !important; }
 body.is-fullscreen main { padding-bottom: 0 !important; }
 body.is-fullscreen #game-frame { height: 100dvh !important; }
 body.is-fullscreen #game-container,

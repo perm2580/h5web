@@ -36,6 +36,7 @@
       <div id="history-grid" class="grid" aria-live="polite" aria-busy="false"></div>
     </section>
 
+    <!-- 聊天室模块已停用（注释保留，恢复时取消注释并同步 main.js / router.js）
     <section id="chat-view" class="view">
       <div class="chat-wrap">
         <div class="chat-card">
@@ -50,6 +51,7 @@
         </div>
       </div>
     </section>
+    -->
 
     <section id="game-view" class="view">
       <div class="chat-wrap game-wrap">
@@ -66,14 +68,18 @@
 
   <div class="bottom-nav" role="navigation" aria-label="底部导航">
     <div class="nav-item active" data-view="home">首页</div>
+    <!-- 聊天室入口已停用
     <div class="nav-item nav-chat-narrow" data-view="chat">聊天室</div>
+    -->
     <div class="nav-item nav-acct" id="nav-account">账号</div>
     <div class="nav-item" data-view="history">历史</div>
     <div class="nav-item nav-fullscreen" id="nav-fullscreen" title="全屏">全屏</div>
     <div class="nav-item" id="nav-refresh" data-action="refresh" style="display:none">刷新缓存</div>
   </div>
 
+  <!-- 右上角账号悬浮按钮已停用，仅保留底部 tab 栏「账号」入口
   <div id="acct-fab" title="账号与进度">👤</div>
+  -->
 
   <div class="acct-mask" id="login-mask">
     <div class="acct-panel">
