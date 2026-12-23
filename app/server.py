@@ -27,9 +27,25 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-DATA_DIR = os.environ.get("DATA_DIR", "/data")
-DEFAULTS_DIR = os.environ.get("DEFAULTS_DIR", "/app/defaults")
-APP_VERSION_FILE = os.environ.get("APP_VERSION_FILE", "/app/version")
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_DIR = os.path.dirname(_APP_DIR)
+
+
+def _pick_dir(env_key, container_default, local_default):
+    """优先环境变量；容器路径不存在时回退到仓库内相对路径，保证本地直接启动即可用。"""
+    v = os.environ.get(env_key)
+    if v:
+        return v
+    if os.path.isdir(container_default):
+        return container_default
+    if local_default and os.path.exists(local_default):
+        return local_default
+    return container_default
+
+
+DATA_DIR = _pick_dir("DATA_DIR", "/data", os.path.join(_REPO_DIR, "data"))
+DEFAULTS_DIR = _pick_dir("DEFAULTS_DIR", "/app/defaults", os.path.join(_REPO_DIR, "data"))
+APP_VERSION_FILE = _pick_dir("APP_VERSION_FILE", "/app/version", os.path.join(_REPO_DIR, "VERSION"))
 USERS_FILE = os.path.join(DATA_DIR, "users.txt")
 SESSIONS_FILE = os.path.join(DATA_DIR, "sessions.json")
 CHAT_FILE = os.path.join(DATA_DIR, "chat.json")

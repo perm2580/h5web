@@ -1,16 +1,40 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+  <script>/* 小游戏适配层(wx-runtime.js + game.js)会把 window.document 换成模拟实现（createElement/getElementById 均失效），
+     这里在任何引擎脚本之前把原生 DOM 方法按引用保存下来，返回按钮才能真的出现在浏览器页面里。 */
+  window.__LCN__ = (function () {
+    var d = document;
+    var de = d.documentElement;
+    return {
+      doc: d,
+      de: de,
+      create: Document.prototype.createElement.bind(d),
+      getById: Document.prototype.getElementById.bind(d),
+      appendToDe: Node.prototype.appendChild.bind(de),
+      on: EventTarget.prototype.addEventListener,
+      parentWin: window.parent,
+      postToParent: (function () {
+        var p = window.parent;
+        var pm = p && p.postMessage;
+        return function (msg) {
+          if (!pm) throw new Error('no postMessage');
+          pm.call(p, msg, '*');
+        };
+      })()
+    };
+  })();</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>连闯100关</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2300c8ff'/%3E%3C/svg%3E">
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1e; color: #e8f4ff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     #game-canvas { display: block; }
     #home-btn {
-      position: fixed; top: 10px; right: 10px; z-index: 9999;
+      position: fixed; top: 10px; right: 10px; z-index: 2147483000; pointer-events: auto;
       height: 32px; padding: 0 12px; border: 1px solid rgba(255,255,255,.35);
       border-radius: 16px; background: rgba(0,0,0,.45); color: #fff;
       font-size: 12px; font-weight: 600; cursor: pointer; backdrop-filter: blur(4px);
@@ -28,9 +52,95 @@
     #boot.error p { color: #ffb4b4; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 240px; overflow: auto; }
     #boot.hidden { display: none; }
   </style>
+  <script>
+  /* 竖屏自适应：容器为横屏时按 750:1334 竖屏比例居中渲染（两侧留黑边）；真实手机竖屏直接铺满。
+     URL 加 ?landscape=1 可关闭该适配，回退到铺满容器的横屏渲染。 */
+  (function () {
+    var RATIO = 750 / 1334;
+    var realW = window.innerWidth || 375;
+    var realH = window.innerHeight || 667;
+    var wide = realW / realH > RATIO + 0.02 && !/[?&]landscape=1/.test(location.search);
+    var vw = wide ? Math.max(320, Math.round(realH * RATIO)) : realW;
+    var vh = realH;
+    window.__LC_VIEWPORT__ = { realW: realW, realH: realH, vw: vw, vh: vh, portraitFit: wide };
+    if (wide) {
+      try { Object.defineProperty(window, 'innerWidth', { get: function () { return vw; }, configurable: true }); } catch (e) {}
+      try { Object.defineProperty(window, 'innerHeight', { get: function () { return vh; }, configurable: true }); } catch (e) {}
+      try {
+        Object.defineProperty(window.screen, 'width', { get: function () { return vw; }, configurable: true });
+        Object.defineProperty(window.screen, 'height', { get: function () { return vh; }, configurable: true });
+        Object.defineProperty(window.screen, 'availWidth', { get: function () { return vw; }, configurable: true });
+        Object.defineProperty(window.screen, 'availHeight', { get: function () { return vh; }, configurable: true });
+      } catch (e) {}
+    }
+    function center() {
+      var cv = document.querySelector('#game-canvas') || document.querySelector('canvas');
+      if (!cv) return;
+      var w = cv.clientWidth || vw;
+      var h = cv.clientHeight || vh;
+      if (wide) {
+        cv.style.setProperty('position', 'fixed', 'important');
+        cv.style.setProperty('left', Math.round(Math.max(0, (realW - w) / 2)) + 'px', 'important');
+        cv.style.setProperty('top', Math.round(Math.max(0, (realH - h) / 2)) + 'px', 'important');
+        cv.style.setProperty('margin', '0', 'important');
+      }
+    }
+    var n = 0;
+    var timer = setInterval(function () { center(); if (++n > 200) { clearInterval(timer); } }, 300);
+    center();
+    window.addEventListener('resize', center);
+    window.addEventListener('orientationchange', function () { setTimeout(center, 300); });
+  })();
+  </script>
+  <script>
+  /* 微信依赖入口隐藏守卫：脱离微信后，凡需要微信能力（分享/游戏圈/订阅/加桌/关注/加群/举报）
+     或指向已删除分包（ranking、homeActivity）的按钮，一律把节点 active 置 false 隐藏。
+     仅隐藏、不改资源，随时可回退。本地奖励类入口（sidebarReward、farm 等）不在名单内，保持可用。 */
+  (function () {
+    var HIDE = ['inviteBtn', 'linkageBtn', 'rankingBtn', 'arenaRankingBtn',
+                'gameClubBtn', 'subscribeBtn', 'addDeskBtn', 'followBtn', 'groupBtn', 'reportBtn'];
+    var hit = {};
+    function engine() {
+      if (window.cc && window.cc.director) return window.cc;
+      var g = window.GameGlobal;
+      if (g && g.cc && g.cc.director) return g.cc;
+      return null;
+    }
+    function walk(node, depth) {
+      if (!node || depth > 24) return;
+      var nm = node.name;
+      if (nm && HIDE.indexOf(nm) >= 0 && node.active !== false) {
+        try {
+          node.active = false;
+          if (!hit[nm]) { hit[nm] = 1; console.log('[lc100g-guard] hidden: ' + nm); }
+        } catch (e) {}
+      }
+      var ch = node.children;
+      if (ch) for (var i = 0; i < ch.length; i++) walk(ch[i], depth + 1);
+    }
+    function sweep() {
+      var cc = engine();
+      if (!cc) return;
+      var sc = null;
+      try { sc = cc.director.getScene(); } catch (e) { return; }
+      if (!sc) return;
+      walk(sc, 0);
+    }
+    try {
+      Object.defineProperty(window, '__LC_GUARD_HIDDEN__', {
+        get: function () { return Object.keys(hit); }, configurable: true
+      });
+    } catch (e) { window.__LC_GUARD_HIDDEN__ = hit; }
+    var n = 0;
+    var timer = setInterval(function () {
+      sweep();
+      n++;
+      if (n === 240) { clearInterval(timer); timer = setInterval(sweep, 2000); } // 首 96 秒高频，之后 2 秒兜底
+    }, 400);
+  })();
+  </script>
 </head>
 <body>
-  <button id="home-btn" type="button">返回首页</button>
 
   <div id="boot">
     <div class="wrap">
@@ -44,16 +154,127 @@
   <script>
     // 返回门户首页：同源 postMessage 通知门户退出游戏并销毁 iframe（勿用 location.href='/'，那只会改 iframe 自身）
     function backHome() {
+      try { window.__LC_BACK_CALLS__ = (window.__LC_BACK_CALLS__ || 0) + 1; } catch (e) {}
+      // 引擎会改写 window / location / postMessage，因此优先用 __LCN__ 里提前抓好的原生父窗口引用
+      var N = window.__LCN__;
       try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'portal:home' }, window.location.origin);
+        if (N && N.parentWin && N.parentWin !== window) {
+          N.postToParent({ type: 'portal:home' });
           return;
         }
       } catch (e) {}
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'portal:home' }, '*');
+          return;
+        }
+      } catch (e) {}
+      try {
+        if (N && N.parentWin && N.parentWin !== window) { N.parentWin.location.hash = '#home'; return; }
+      } catch (e) {}
       window.location.replace('/');
     }
-    document.getElementById('home-btn').addEventListener('click', backHome);
-    document.getElementById('boot-back').addEventListener('click', backHome);
+    // 引擎接管 window.document 后 getElementById/createElement 全部失效（换成模拟实现），
+    // 因此不再用 DOM 悬浮按钮，而是在游戏内“暂停/设置”面板（gamePauseUI）里注入一个“返回目录”按钮。
+    (function () {
+      var N = window.__LCN__;
+      if (!N) return;
+      var BTN = 'lcBackPortalBtn';
+      var made = null;
+      function findCc() {
+        return window.cc || (window.GameGlobal && window.GameGlobal.cc) || null;
+      }
+      function findNode(root, name, depth) {
+        if (!root || (depth || 0) > 12) return null;
+        if (root.name === name) return root;
+        var ch = root.children || [];
+        for (var i = 0; i < ch.length; i++) {
+          var r = findNode(ch[i], name, (depth || 0) + 1);
+          if (r) return r;
+        }
+        return null;
+      }
+      // atomHome（活动福利页）分包已删除，运行时若仍有 createGameClub 之类的加载请求，静默吞掉，避免未捕获异常
+      function installAtomHomeGuard(cc) {
+        try {
+          var am = cc && cc.assetManager;
+          if (!am || am.__lcAtomHomeGuard) return;
+          var orig = am.loadBundle;
+          am.loadBundle = function (name) {
+            if (typeof name === 'string' && name.indexOf('atomHome') !== -1) {
+              var cb = arguments[arguments.length - 1];
+              var err = new Error('bundle atomHome removed');
+              if (typeof cb === 'function') { setTimeout(function () { cb(err); }, 0); return; }
+              var p = Promise.reject(err);
+              p.catch(function () {});
+              return p;
+            }
+            return orig.apply(am, arguments);
+          };
+          am.__lcAtomHomeGuard = true;
+        } catch (e) {}
+      }
+      function buildInPause(cc, pauseUI) {
+        var parent = findNode(pauseUI, 'centerUI', 0) || pauseUI;
+        // 本引擎未把 cc.UITransform 挂到 cc 上，addComponent(cc.UITransform) 会抛错并使节点无渲染组件，
+        // 因此改为克隆面板现有按钮，直接复用它的 UITransform / Sprite / Button。
+        var proto = findNode(pauseUI, 'continueBtn', 0) || findNode(pauseUI, 'giveUpBtn', 0);
+        var node = null;
+        if (proto && cc.instantiate) {
+          node = cc.instantiate(proto);
+          node.name = BTN;
+          node.active = true;
+          node.parent = parent;
+          var py = (proto.position && proto.position.y) || -257;
+          node.setPosition(0, py - 150);
+        } else {
+          node = new cc.Node(BTN);
+          node.parent = parent;
+          node.setPosition(0, -407);
+        }
+        try {
+          var btn = node.getComponent('cc.Button');
+          if (btn) btn.clickEvents = [];
+        } catch (e) {}
+        try {
+          var lblNode = findNode(node, 'lbl', 0);
+          var lb = lblNode && lblNode.getComponent('cc.Label');
+          if (lb) { lb.string = '返回目录'; lb.fontSize = 26; }
+        } catch (e) {}
+        try {
+          node.targetOff(node);
+          node.on('touch-end', function () { backHome(); }, node);
+        } catch (e) {}
+        try { node.setSiblingIndex((parent.children || []).length - 1); } catch (e) {}
+        return node;
+      }
+      function tick() {
+        try {
+          var cc = findCc();
+          if (!cc || !cc.director || !cc.director.getScene) return;
+          installAtomHomeGuard(cc);
+          var sc = cc.director.getScene();
+          if (!sc) return;
+          if (made && !made.isValid) made = null;
+          if (made && made.activeInHierarchy) return;
+          var pauseUI = findNode(sc, 'gamePauseUI', 0);
+          if (!pauseUI || !pauseUI.activeInHierarchy) return;
+          var exist = findNode(pauseUI, BTN, 0);
+          if (exist) {
+            var okComp = false;
+            try { okComp = !!exist.getComponent('cc.Button'); } catch (e) {}
+            if (okComp) { made = exist; return; }
+            try { exist.destroy(); } catch (e) {}
+            made = null;
+          }
+          made = buildInPause(cc, pauseUI);
+        } catch (e) {
+          window.__LC_INJECT_ERR__ = String((e && e.message) || e);
+        }
+      }
+      setInterval(tick, 500);
+      window.__LC_BACK_OK__ = function () { return !!(made && made.isValid && made.activeInHierarchy); };
+    })();
 
     var boot = document.getElementById('boot');
     var tip = document.getElementById('tip');

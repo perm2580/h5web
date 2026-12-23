@@ -4,7 +4,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.006
+    image: temp2580/wgame:1.007
     network_mode: bridge
     logging:
       options:

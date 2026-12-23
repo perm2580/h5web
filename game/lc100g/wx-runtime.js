@@ -412,7 +412,18 @@
       onCanplay: function (cb) { audio.addEventListener('canplay', cb); },
       offCanplay: function (cb) { audio.removeEventListener('canplay', cb); },
       offEnded: function (cb) { audio.removeEventListener('ended', cb); },
-      offError: function (cb) { audio.removeEventListener('error', cb); }
+      offError: function (cb) { audio.removeEventListener('error', cb); },
+      onSeeked: function (cb) { audio.addEventListener('seeked', cb); },
+      offSeeked: function (cb) { audio.removeEventListener('seeked', cb); },
+      onSeeking: function (cb) { audio.addEventListener('seeking', cb); },
+      offSeeking: function (cb) { audio.removeEventListener('seeking', cb); },
+      onTimeUpdate: function (cb) { audio.addEventListener('timeupdate', cb); },
+      offTimeUpdate: function (cb) { audio.removeEventListener('timeupdate', cb); },
+      onWaiting: function (cb) { onEvent('audio:waiting', cb); },
+      onLoaded: function (cb) { audio.addEventListener('loadedmetadata', cb); },
+      offPlay: function (cb) { offEvent('audio:play', cb); },
+      offPause: function (cb) { offEvent('audio:pause', cb); },
+      offStop: function (cb) { offEvent('audio:stop', cb); }
     };
     audio.addEventListener('loadedmetadata', function () { ctx.duration = audio.duration || 0; });
     audio.addEventListener('timeupdate', function () { ctx.currentTime = audio.currentTime || 0; });

@@ -22262,7 +22262,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                             }, {
                                 filePath: "prefab/",
                                 type: r,
-                                bundleName: c.BUNDLE_NAME.ATOMHOME
+                                bundleName: c.BUNDLE_NAME.LOADING
                             }, {
                                 filePath: "config/",
                                 type: s,
