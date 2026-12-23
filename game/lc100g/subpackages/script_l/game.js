@@ -11189,11 +11189,15 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     var e = i.prototype;
                     return e.create = function(n) {
                         var t = this;
-                        this._adInstance && this.destory(), this._adInstance = { onLoad: function(){}, onClose: function(){}, onError: function(){} }; // 微信原生广告已去除
-                            adUnitId: this._config.adUnitId,
-                            adIntervals: 30 | this._config.adIntervals,
-                            style: this._config.style
-                        }), s.debug(($ppgxb216x[183]), this._config), this._adInstance.onLoad((function() {
+                        this._adInstance && this.destory(), this._adInstance = (function() {
+                            var p = Promise.resolve(),
+                                h = { isShow: !1 };
+                            h.onLoad = h.onClose = h.onError = h.onHide = h.onResize = function() { return h };
+                            h.show = function() { return p };
+                            h.hide = function() { return p };
+                            h.destory = h.destroy = function() {};
+                            return h
+                        })(), s.debug(($ppgxb216x[183]), this._config), this._adInstance.onLoad((function() {
                             s.debug(($ppgxb216x[1484]), t._config.adUnitId), null == n || n(), n = null
                         })), this._adInstance.onClose((function() {
                             s.debug(($ppgxb216x[373]), t._config.adUnitId), t.isShow = !1, t._adInstance = null
@@ -18715,7 +18719,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                             var n={},a=window.platParam||rd.Platform.platParam||{},
                             s=a.isIAP&&null==e?{}:e,i=JSON.stringify(s);
                             this.postSend(o+t,i,n,r,!!a.isIAP)
-                        },, s.postSend = function(t, e, r, o, n) {
+                        }, s.postSend = function(t, e, r, o, n) {
                         void 0 === n && (n = !1);
                         var a = window.platParam || rd.Platform.platParam || {};
                         a.isIAP && (r.Authorization = rd.Server.serverData.token || "", r["\x58\x2d\x43\x6c\x69\x65\x6e\x74\x2d\x56\x65\x72"] = rd.App.tempVersion, r["\x58\x2d\x55\x41"] = this._getClientUA());
@@ -18917,13 +18921,9 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                             userId: rd.GameDataModel.userInfo.userId
                         };
                         rd.Http.post("api/v1/user/inviteList", t, r, rd.Platform.url)
-                    }, o.getXXGameCross=function(r){
-                            var t="https://cp.xxgame.cn/cp/user_cross_app";
-                            return new Promise(a((function*(a,e){
-                            r=yield rd.Http.request(t,r,"POST").then((function(r){
-                            "ok"===r.status?(console.log(($ppgxb216x[747]),JSON.stringify(r)),a({val:r.val,type:r.type}))
-                            :a({val:null,type:null})})).catch((function(t){
-                            console.error(t),a({val:null,type:null})}))}))}, o.onEnable = function() {
+                    }, o.getXXGameCross = function(r) {
+                        return Promise.resolve({ val: null, type: null });
+                    }, o.onEnable = function() {
                         this._registerGameEvent(!0), this._updateLabel()
                     }, o.onDisable = function() {
                         this._registerGameEvent(!1)
@@ -18932,24 +18932,9 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                         rd.Event[e](p.EVENT_TYPE.CHANGE_LANGUAGE, this._updateLabel, this)
                     }, o._updateLabel = function() {
                         this._label && this.keyString && this._lastLanguage !== rd.GameDataModel.language && (this._lastLanguage = rd.GameDataModel.language, this._label.string = rd.Lan.getDataByKeyAndLan(this.keyString))
-                    }, r(e, [{
-                        key: ($ppgxb216x[1650]),
-                        get: function() {
-                            return this.keyString
-                        },
-                        set: function(t) {
-                            this._updateLabel(), this.keyString = t
-                        }
-                    }]), e
-                }(g)).prototype, ($ppgxb216x[1296]), [h], {
-                    configurable: !0,
-                    enumerable: !0,
-                    writable: !0,
-                    initializer: function() {
-                        return ""
-                    }
-                }), e(d.prototype, ($ppgxb216x[1650]), [_], Object.getOwnPropertyDescriptor(d.prototype, ($ppgxb216x[1650])), d.prototype), b = d)) || b));
-                o._RF.pop()
+                    }, e
+                }(o));
+                e._RF.pop()
             }
         }
     }));
@@ -18968,6 +18953,47 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                 a._RF.push({}, "\x32\x61\x62\x37\x33\x66\x79\x62\x62\x46\x46\x30\x49\x74\x6b\x43\x76\x54\x52\x6e\x69\x56\x32", "i8eLabel", void 0);
                 var g = i.ccclass;
                 i.property, t("i8eLabel", g("i8eLabel")(o = function(t) {
+                    function a() {
+                        for (var e, n = arguments.length, a = new Array(n), i = 0; i < n; i++) a[i] = arguments[i];
+                        return (e = t.call.apply(t, [this].concat(a)) || this)._lastLanguage = null, e.keyString = "", e
+                    }
+                    e(a, t);
+                    var i = a.prototype;
+                    return i.onEnable = function() {
+                        this._registerGameEvent(!0)
+                    }, i.onDisable = function() {
+                        this._registerGameEvent(!1)
+                    }, i._registerGameEvent = function(t) {
+                        var e = t ? "on" : "off";
+                        rd.Event[e](s.EVENT_TYPE.CHANGE_LANGUAGE, this.changeLanguageUI, this)
+                    }, i.changeLanguageUI = function() {
+                        window.platParam.lan && this._lastLanguage !== rd.GameDataModel.language && (this._lastLanguage = rd.GameDataModel.language, this.string = rd.Lan.getDataByKeyAndLan(this.keyString))
+                    }, n(a, [{
+                        key: ($ppgxb216x[557]),
+                        set: function(t) {
+                            this.keyString = t, this.string = rd.Lan.getDataByKeyAndLan(this.keyString)
+                        }
+                    }]), a
+                }(r)) || o);
+                a._RF.pop()
+            }
+        }
+    }));
+    System.register("chunks:///_virtual/i18nLabel.ts", ["./rollupPluginModLoBabelHelpers.js", "cc", "./ConstantCommon.ts"], (function(t) {
+        var e, n, a, i, r, s;
+        return {
+            setters: [function(t) {
+                e = t.inheritsLoose, n = t.createClass
+            }, function(t) {
+                a = t.cclegacy, i = t._decorator, r = t.Label
+            }, function(t) {
+                s = t.ConstantCommon
+            }],
+            execute: function() {
+                var o;
+                a._RF.push({}, "\x69\x31\x38\x6e\x4c\x61\x62\x65\x6c\x53\x65\x65\x64\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x31", "i18nLabel", void 0);
+                var g = i.ccclass;
+                i.property, t("i18nLabel", g("i18nLabel")(o = function(t) {
                     function a() {
                         for (var e, n = arguments.length, a = new Array(n), i = 0; i < n; i++) a[i] = arguments[i];
                         return (e = t.call.apply(t, [this].concat(a)) || this)._lastLanguage = null, e.keyString = "", e
@@ -27022,7 +27048,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, a.showScoreUI = function(t) {}, a.authorizeUserInfo = function(t) {
                         // 微信用户信息授权已去除，直接从前端网页获取用户名/头像
                         null == t || null == t.callback || t.callback();
-                    }_shareVido = function(t) {
+                    }, a._shareVido = function(t) {
                         var i = "",
                             n = "",
                             e = t.id || 0;
@@ -30036,7 +30062,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, o._gotoMiniGameByAppid = function(t) {
                         // 微信跳转小程序已去除，Web端不支持
                         null == t || null == t.success || t.success();
-                    }_vibrateShort = function(t) {
+                    }, o._vibrateShort = function(t) {
                         void 0 === t && (t = 50), 100 != t ? this.vibrate(t) : this.vibrateStrong()
                     }, o.vibrateStrong = function() {
                         this._api.vibrateLong({
@@ -35156,7 +35182,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, a.authorizeUserInfo = function(t) {
                         // 微信用户信息授权已去除，直接从前端网页获取用户名/头像
                         null == t || null == t.callback || t.callback();
-                    }_createShortcutInstalled = function(t) {
+                    }, a._createShortcutInstalled = function(t) {
                         var e, n, i = this;
                         (null == (e = this._api) ? void 0 : e.checkIsAddedToMyMiniProgram) && (null == (n = this._api) || n.checkIsAddedToMyMiniProgram({
                             success: function(t) {
@@ -35233,15 +35259,6 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, a._gotoMiniGameByAppid = function(t) {
                         // 微信跳转小程序已去除，Web 端不支持
                         null == t || null == t.success || t.success();
-                            appId: t.appid,
-                            path: t.path,
-                            success: function(e) {
-                                console.log(($ppgxb216x[739])), null == t || null == t.success || t.success()
-                            },
-                            fail: function(e) {
-                                console.log(($ppgxb216x[1618]), e), null == t || null == t.fail || t.fail()
-                            }
-                        })
                     }, a._vibrateShort = function(t) {
                         void 0 === t && (t = 50), 100 != t ? this.vibrate(t) : this.vibrateStrong()
                     }, a.vibrateStrong = function() {
