@@ -2,28 +2,45 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>连闯100关</title>
   <style>
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; background: #0a0f1e; color: #e8f4ff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    body { display: flex; align-items: center; justify-content: center; padding: 24px; }
-    .wrap { width: 100%; max-width: 380px; text-align: center; }
-    .logo { width: 128px; height: 128px; object-fit: contain; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,224,255,.25); }
-    h1 { margin: 18px 0 8px; font-size: 22px; }
-    p { margin: 0 0 20px; color: #9fb3cc; font-size: 13px; line-height: 1.6; }
-    button { width: 100%; height: 44px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 700; color: #fff;
-      background: linear-gradient(135deg, #00c8ff, #ff2ea6); cursor: pointer; }
-    button:active { transform: scale(.98); }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1e; color: #e8f4ff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    #game-canvas { display: block; }
+    #home-btn {
+      position: fixed; top: 10px; right: 10px; z-index: 9999;
+      height: 32px; padding: 0 12px; border: 1px solid rgba(255,255,255,.35);
+      border-radius: 16px; background: rgba(0,0,0,.45); color: #fff;
+      font-size: 12px; font-weight: 600; cursor: pointer; backdrop-filter: blur(4px);
+    }
+    #home-btn:active { transform: scale(.96); }
+    #boot {
+      position: fixed; inset: 0; z-index: 9998; display: flex; align-items: center; justify-content: center;
+      background: #0a0f1e; padding: 24px; text-align: center;
+    }
+    #boot .wrap { width: 100%; max-width: 380px; }
+    #boot .logo { width: 120px; height: 120px; object-fit: contain; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,224,255,.25); }
+    #boot h1 { margin: 18px 0 8px; font-size: 22px; }
+    #boot p { margin: 0 0 18px; color: #9fb3cc; font-size: 13px; line-height: 1.6; }
+    #boot button { width: 100%; height: 44px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #00c8ff, #ff2ea6); cursor: pointer; }
+    #boot.error p { color: #ffb4b4; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 240px; overflow: auto; }
+    #boot.hidden { display: none; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <img class="logo" src="logo.png" alt="连闯100关">
-    <h1>连闯100关</h1>
-    <p id="tip">正在检查游戏运行环境…</p>
-    <button id="back-home" type="button">返回首页</button>
+  <button id="home-btn" type="button">返回首页</button>
+
+  <div id="boot">
+    <div class="wrap">
+      <img class="logo" src="logo.png" alt="连闯100关">
+      <h1>连闯100关</h1>
+      <p id="tip">正在启动本地游戏引擎…</p>
+      <button id="boot-back" type="button">返回首页</button>
+    </div>
   </div>
+
   <script>
     // 返回门户首页：同源 postMessage 通知门户退出游戏并销毁 iframe（勿用 location.href='/'，那只会改 iframe 自身）
     function backHome() {
@@ -35,21 +52,44 @@
       } catch (e) {}
       window.location.replace('/');
     }
-    document.getElementById('back-home').addEventListener('click', backHome);
+    document.getElementById('home-btn').addEventListener('click', backHome);
+    document.getElementById('boot-back').addEventListener('click', backHome);
 
-    // 微信小游戏运行时依赖齐备时自动加载 game.js；否则提示并保留返回首页入口
-    fetch('src/system.bundle.f45da.js', { method: 'HEAD' })
-      .then(function (r) {
-        if (!r.ok) throw new Error('missing runtime');
-        var s = document.createElement('script');
-        s.src = 'game.js';
-        document.body.appendChild(s);
-        document.getElementById('tip').textContent = '游戏加载中…';
-      })
-      .catch(function () {
-        document.getElementById('tip').innerHTML =
-          '游戏运行时文件尚未齐备（缺少 src/system.bundle.f45da.js 等），暂无法直接游玩。<br>请返回首页选择其他游戏。';
-      });
+    var boot = document.getElementById('boot');
+    var tip = document.getElementById('tip');
+    window.addEventListener('error', function (e) {
+      if (boot.classList.contains('hidden')) return;
+      boot.classList.add('error');
+      tip.textContent = '启动失败：' + (e.message || '未知错误') + (e.filename ? '\n' + e.filename + ':' + e.lineno : '');
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      if (boot.classList.contains('hidden')) return;
+      boot.classList.add('error');
+      tip.textContent = '启动失败：' + (e.reason && e.reason.message ? e.reason.message : String(e.reason));
+    });
+
+    // 本地引擎就绪后隐藏启动遮罩；启动异常时直接给出诊断信息
+    var hideTimer = setInterval(function () {
+      if (window.__LC100G_ERROR__) {
+        boot.classList.add('error');
+        tip.textContent = '引擎启动失败：' + window.__LC100G_ERROR__ +
+          (window.__LC100G_ERROR__.indexOf('cocos/') !== -1
+            ? '\n\n缺少 Cocos Creator 3.8.6 引擎插件文件（cocos/ 目录），请补充后重试。'
+            : '');
+        clearInterval(hideTimer);
+      } else if (window.__LC100G_READY__) {
+        boot.classList.add('hidden');
+        clearInterval(hideTimer);
+      }
+    }, 200);
+    setTimeout(function () {
+      if (!boot.classList.contains('hidden') && !boot.classList.contains('error')) {
+        boot.classList.add('error');
+        tip.textContent = '引擎加载超时，请返回首页选择其他游戏或稍后重试。';
+      }
+    }, 20000);
   </script>
+  <script src="wx-runtime.js"></script>
+  <script src="game.js"></script>
 </body>
 </html>

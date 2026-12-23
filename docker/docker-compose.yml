@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: wgame:1.003
+    image: wgame:1.004
     ports:
       - "81:81"
     volumes:
