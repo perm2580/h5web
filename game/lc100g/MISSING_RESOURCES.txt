@@ -1,0 +1,59 @@
+连闯100关（game/lc100g）缺失资源清单
+=====================================
+更新时间：2026-12-23
+依据：src/settings.35f73.json 的 assets.subpackages 与 app-config.json 的 subPackages（两者一致，共声明 27 个分包）
+
+一、当前已有的分包（10 个，目录 game/lc100g/subpackages/）
+  adLayer
+  atomHome
+  audio
+  common
+  config
+  home
+  loading
+  logo
+  main
+  script_l
+
+二、缺失的分包（17 个，需要从原始 Cocos Creator 3.8.6 微信小游戏构建产物中补入）
+每个分包至少应包含：
+  subpackages/<name>/game.js
+  subpackages/<name>/config.<版本号>.json
+  subpackages/<name>/import/...
+  subpackages/<name>/native/...（如有资源）
+
+缺失清单（settings 中声明的 bundleVers 版本号一并列出，便于核对文件名）：
+  1. atom          config 版本号 f60d7
+  2. gameMap       config 版本号 c8108   【必需】含 prefab/mainGame、prefab/gameUI、prefab/soldierDescUI；
+                                            进入战斗/新手教程时 _createGameNode 直接加载
+                                            gameMap:prefab/mainGame，缺失时报错：
+                                            Error: Bundle gameMap doesn't contain prefab/mainGame
+  3. commonOther   config 版本号 6f074   含 commonOther:prefab/skillDescUI 等
+  4. debug         config 版本号 e65aa
+  5. equipBag      config 版本号 91295
+  6. farm          config 版本号 da097
+  7. gameSkill     config 版本号 a395a
+  8. gameSoldier   config 版本号 5310c
+  9. gameUI        config 版本号 10898
+ 10. guide         config 版本号 dad3b
+ 11. homeActivity  config 版本号 9a8e6   含 homeActivity:prefab/setUI、prefab/avatarSelectUI 等
+ 12. luckShop      config 版本号 64d0e
+ 13. network       config 版本号 af965
+ 14. privacy       config 版本号 a0623
+ 15. rankBroadcast config 版本号 6f1b5
+ 16. ranking       config 版本号 268c2
+ 17. videoPC       config 版本号 f23a9
+
+三、另需注意的远程 bundle（不属于本地 subpackages）
+  settings.assets.remoteBundles = ["subGameCommon", "subGameShoot"]
+  这两项默认从以下地址远程加载（quality 包，非本地分包）：
+    https://tj.atomgameteam.com/minigame/gameRes/jwdyx/remote/subGameCommon/config.71ae8.json
+    https://tj.atomgameteam.com/minigame/gameRes/jwdyx/remote/subGameShoot/config.5fdb3.json
+  本地 subpackages/ 目录中没有这两个 bundle；若要完全离线运行涉及这两个玩法的内容，
+  还需把它们的 config 与 import/native 资源一并下载并放进 subpackages/。
+
+四、缺失影响说明
+  - 当前 H5 本地运行时（wx-runtime.js）已可在浏览器中启动引擎并正常渲染画面；
+  - 缺失分包会被桥接层降级为空包，不阻断引擎启动，但游戏在进入玩法（加载 mainGame / gameUI）
+    或打开对应大厅功能界面时会因找不到 prefab/资源而报错，无法继续进入关卡；
+  - 补齐后重新放入 game/lc100g/subpackages/ 即可（无需重新构建镜像以外的其他改动）。

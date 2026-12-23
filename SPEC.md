@@ -405,19 +405,27 @@ ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 ### 10.4 docker-compose.yml
 
 ```yaml
+#version: '3'
+name: wgame
 services:
-  portal:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    image: wgame:1.001
-    ports: ["81:81"]
+  wgame:
+    container_name: 81-wgame
+    #container_name: wgame
+    image: temp2580/wgame:1.006
+    network_mode: bridge
+    logging:
+      options:
+        max-size: 2m
+        max-file: '1'
+    ports:
+      - "81:81"
     volumes:
-      - ${DATA_DIR:-./data}:/data
+      - ./DATA:/data
     restart: unless-stopped
+    stop_grace_period: 30s
 ```
 
-通过 `DATA_DIR` 改变宿主机映射路径，容器内恒为 `/data`。
+镜像从 Docker Hub 拉取（`temp2580/wgame:<VERSION>`），本地不构建；宿主机 `./DATA` 映射到容器内 `/data`。本地自建镜像仍可用 `docker build -f docker/Dockerfile -t wgame:<VERSION> .`。
 
 ### 10.5 .dockerignore
 
@@ -425,7 +433,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.003`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.006`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 

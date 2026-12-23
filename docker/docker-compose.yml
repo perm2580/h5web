@@ -1,11 +1,18 @@
+#version: '3'
+name: wgame
 services:
-  portal:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    image: wgame:1.004
+  wgame:
+    container_name: 81-wgame
+    #container_name: wgame
+    image: temp2580/wgame:1.006
+    network_mode: bridge
+    logging:
+      options:
+        max-size: 2m
+        max-file: '1'
     ports:
       - "81:81"
     volumes:
-      - ${DATA_DIR:-./data}:/data
+      - ./DATA:/data
     restart: unless-stopped
+    stop_grace_period: 30s
