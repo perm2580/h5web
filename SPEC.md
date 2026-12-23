@@ -288,6 +288,14 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 
 打开游戏：事件委托 `.play-btn[data-game]` → 写 `played_history` → `body.game-active` → iframe `src = path + '?mobile=1&v=' + Date.now()`；横屏调 `screen.orientation.lock('landscape')`。
 
+**游戏内「返回首页」指向**：游戏运行在门户的 iframe 中，返回按钮不要设置 `location.href='/'`（只会改 iframe 自身，导致门户首页被套进 iframe），也不要用相对路径 `'../'`（会指向 `/game/`）。应通过同源 `postMessage` 通知门户退出游戏：
+
+```js
+window.parent.postMessage({ type: 'portal:home' }, window.location.origin);
+```
+
+`web/js/core/router.js` 监听同源 `portal:home` 消息后执行 `navigate('home')`，销毁 iframe 节点并压入 `#home` 历史，浏览器/手机返回键也随之正常。若游戏独立打开（非 iframe），兜底 `window.location.replace('/')` 即可。
+
 ### 8.3 预留接口
 
 ```js
@@ -417,7 +425,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.002`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.003`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
