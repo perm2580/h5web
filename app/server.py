@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 wgame - 轻量账号与存档后端
@@ -52,7 +52,7 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.009"
+FALLBACK_VERSION = "1.010"
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024

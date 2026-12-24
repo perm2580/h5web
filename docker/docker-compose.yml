@@ -1,10 +1,10 @@
-#version: '3'
+﻿#version: '3'
 name: wgame
 services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.009
+    image: temp2580/wgame:1.010
     network_mode: bridge
     logging:
       options:

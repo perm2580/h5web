@@ -215,24 +215,53 @@
         }
         return null;
       }
-      // atomHome（活动福利页）分包已删除，运行时若仍有 createGameClub 之类的加载请求，静默吞掉，避免未捕获异常
+      // atomHome 已纳入 settings.assets.subpackages；主界面 homeUI 的 UI 资源依赖 atomHome，
+      // 必须在 home 加载前就绪，否则 homeUI 初始化会抛 "Please load bundle atomHome first" 并只残留背景。
       function installAtomHomeGuard(cc) {
         try {
           var am = cc && cc.assetManager;
           if (!am || am.__lcAtomHomeGuard) return;
-          var orig = am.loadBundle;
-          am.loadBundle = function (name) {
-            if (typeof name === 'string' && name.indexOf('atomHome') !== -1) {
-              var cb = arguments[arguments.length - 1];
-              var err = new Error('bundle atomHome removed');
-              if (typeof cb === 'function') { setTimeout(function () { cb(err); }, 0); return; }
-              var p = Promise.reject(err);
-              p.catch(function () {});
-              return p;
-            }
-            return orig.apply(am, arguments);
-          };
           am.__lcAtomHomeGuard = true;
+          if (!am.loadBundle) return;
+          var tries = 0;
+          var tk = setInterval(function () {
+            tries++;
+            if (tries > 80) { clearInterval(tk); return; }
+            try {
+              am.loadBundle('atomHome', function (err) { if (!err) clearInterval(tk); });
+            } catch (e) {}
+          }, 250);
+        } catch (e) {}
+      }
+      // 部分降级/缺失纹理会让 spriteFrame.texture 为 null，引擎 updateUVs 每帧抛
+      // "Cannot read properties of undefined (reading '0')" 并中断整帧渲染，
+      // 表现为退出战斗后画面停在旧背景、home 场景迟迟不显示。
+      // 这里周期扫描并把坏 spriteFrame 置空：该图不绘制，但渲染循环与场景切换恢复正常。
+      function installSpriteGuard(cc) {
+        try {
+          if (!cc || cc.__lcSpriteGuard) return;
+          cc.__lcSpriteGuard = true;
+          var tk = setInterval(function () {
+            try {
+              var sc = cc.director && cc.director.getScene && cc.director.getScene();
+              if (!sc) return;
+              var walk = function (n) {
+                var sp = null;
+                try { sp = n.getComponent && n.getComponent(cc.Sprite); } catch (e) {}
+                if (!sp) { try { sp = n.getComponent && n.getComponent('cc.Sprite'); } catch (e) {} }
+                if (sp && sp.spriteFrame) {
+                  var sf = sp.spriteFrame;
+                  if (!sf.texture || !sf.uv || !sf.uv.length) {
+                    try { sp.spriteFrame = null; } catch (e) {}
+                  }
+                }
+                var ch = n.children || [];
+                for (var i = 0; i < ch.length; i++) walk(ch[i]);
+              };
+              walk(sc);
+            } catch (e) {}
+          }, 400);
+          setTimeout(function () { clearInterval(tk); }, 180000);
         } catch (e) {}
       }
       function buildInPause(cc, pauseUI) {
@@ -274,6 +303,7 @@
           var cc = findCc();
           if (!cc || !cc.director || !cc.director.getScene) return;
           installAtomHomeGuard(cc);
+          installSpriteGuard(cc);
           var sc = cc.director.getScene();
           if (!sc) return;
           if (made && !made.isValid) made = null;

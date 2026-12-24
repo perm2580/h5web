@@ -6145,6 +6145,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                     }, s.exitGame = function() {
                         this._shopData.length = 0, this.uow = null
                     }, s.updateCustom = function(t) {
+                        if (!this.uow || !this.uow.service) { this._secondCD = 0; return; }
                         for (this._secondCD += t; this._secondCD >= 1;) this._secondCD -= 1, this.uow.service.update([{
                             valueType: this.buyConsume.valueType,
                             count: 1 * gg.Game.Data.coinPieceRewardMult
@@ -25746,7 +25747,7 @@ define("subpackages/script_l/game.js", function(require, module, exports) {
                         }], null, !0), e.prototype.init.call(this), null == (t = this.pushMgr) || t.init(this.uow, this), this.uow.service.on(this.buyConsume.valueType, this._refreshCountLbl, this), this._refreshCountLbl()
                     }, i.exitGame = function() {
                         var t;
-                        this._cancelPendingShopRefresh(), this._refreshBuyBtnPulse(!1), this.uow.service.off(this.buyConsume.valueType, this._refreshCountLbl, this), null == (t = this.pushMgr) || t.exitGame(), e.prototype.exitGame.call(this)
+                        this._cancelPendingShopRefresh(), this._refreshBuyBtnPulse(!1), this.uow && this.uow.service && this.uow.service.off(this.buyConsume.valueType, this._refreshCountLbl, this), null == (t = this.pushMgr) || t.exitGame(), e.prototype.exitGame.call(this)
                     }, i.onDestroy = function() {
                         this._cancelPendingShopRefresh(), this._refreshBuyBtnPulse(!1)
                     }, i._openBookUI = function() {
