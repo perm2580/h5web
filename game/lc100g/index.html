@@ -32,7 +32,7 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1e; color: #e8f4ff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    #game-canvas { display: block; }
+    #game-canvas { display: block; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain; }
     #home-btn {
       position: fixed; top: 10px; right: 10px; z-index: 2147483000; pointer-events: auto;
       height: 32px; padding: 0 12px; border: 1px solid rgba(255,255,255,.35);
@@ -73,15 +73,32 @@
         Object.defineProperty(window.screen, 'availHeight', { get: function () { return vh; }, configurable: true });
       } catch (e) {}
     }
+    var fittedOnce = false;
+    /* 统一自适应：引擎给出的画面尺寸若超出真实视口，等比收缩后居中；未超出时保持原样（宽屏模式按 750:1334 居中留边）。 */
     function center() {
       var cv = document.querySelector('#game-canvas') || document.querySelector('canvas');
       if (!cv) return;
-      var w = cv.clientWidth || vw;
-      var h = cv.clientHeight || vh;
-      if (wide) {
+      var r = cv.getBoundingClientRect();
+      var vv2 = window.visualViewport;
+      var curW = Math.round((vv2 && vv2.width) || realW);
+      var curH = Math.round((vv2 && vv2.height) || realH);
+      var w = Math.round(r.width) || vw;
+      var h = Math.round(r.height) || vh;
+      if (w > curW + 1 || h > curH + 1) {
+        var k = Math.min(curW / w, curH / h);
+        w = Math.max(1, Math.floor(w * k));
+        h = Math.max(1, Math.floor(h * k));
+        cv.style.setProperty('max-width', 'none', 'important');
+        cv.style.setProperty('max-height', 'none', 'important');
+        cv.style.setProperty('width', w + 'px', 'important');
+        cv.style.setProperty('height', h + 'px', 'important');
+        cv.style.setProperty('object-fit', 'contain', 'important');
+        fittedOnce = true;
+      }
+      if (wide || fittedOnce) {
         cv.style.setProperty('position', 'fixed', 'important');
-        cv.style.setProperty('left', Math.round(Math.max(0, (realW - w) / 2)) + 'px', 'important');
-        cv.style.setProperty('top', Math.round(Math.max(0, (realH - h) / 2)) + 'px', 'important');
+        cv.style.setProperty('left', Math.round(Math.max(0, (curW - w) / 2)) + 'px', 'important');
+        cv.style.setProperty('top', Math.round(Math.max(0, (curH - h) / 2)) + 'px', 'important');
         cv.style.setProperty('margin', '0', 'important');
       }
     }
@@ -89,6 +106,10 @@
     var timer = setInterval(function () { center(); if (++n > 200) { clearInterval(timer); } }, 300);
     center();
     window.addEventListener('resize', center);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', center);
+      window.visualViewport.addEventListener('scroll', center);
+    }
     window.addEventListener('orientationchange', function () { setTimeout(center, 300); });
   })();
   </script>
