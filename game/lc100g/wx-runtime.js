@@ -606,7 +606,140 @@
   wx.getOpenDataContext = function () { return null; };
   wx.createVideo = function () { return { play: function () {}, stop: function () {}, destroy: function () {}, onPlay: function () {}, onError: function () {}, onEnded: function () {} }; };
   wx.createVideoContext = wx.createVideo;
-  ['createRewardedVideoAd', 'createInterstitialAd', 'createBannerAd', 'getDirectAdStatusSync'].forEach(function (k) { wx[k] = function () { return null; }; });
+  // 广告：本环境没有微信广告能力，用本地模拟实现替代（不能返回 null）。
+  // 游戏侧链路是 show(cb) -> ad.load() -> onLoad -> ad.show() -> onClose -> cb.success()，
+  // 若返回 null 则 load()/show() 抛错、奖励回调永不触发，按钮一直等回调就表现为卡死。
+  (function () {
+    var LCN = window.__LCN__ || null;
+    var doc = (LCN && LCN.doc) || document;
+    var de = (LCN && LCN.de) || doc.documentElement;
+    var mk = (LCN && LCN.create) || function (tag) { return doc.createElement(tag); };
+    var append = (LCN && LCN.appendToDe) || function (el) { de.appendChild(el); };
+    var bind = (LCN && LCN.on) || EventTarget.prototype.addEventListener;
+
+    var adPlaying = false;
+
+    // 全屏模拟广告层：默认 3 秒自动看完并回调 isEnded=true，也可点“跳过”提前结束（不发奖励）
+    function playOverlay(onFinish) {
+      if (adPlaying) { onFinish(true); return; }
+      adPlaying = true;
+      var wrap = mk('div');
+      wrap.setAttribute('data-lcn-ad', '1');
+      wrap.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483002;' +
+        'background:rgba(4,8,18,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+        'gap:8px;color:#e8f4ff;touch-action:none;user-select:none;' +
+        'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:center;';
+      var t1 = mk('div');
+      t1.textContent = '模拟激励视频播放中';
+      t1.style.cssText = 'font-size:16px;font-weight:700;letter-spacing:1px;';
+      var cnt = mk('div');
+      cnt.textContent = '3';
+      cnt.style.cssText = 'font-size:40px;font-weight:800;color:#00c8ff;line-height:1.2;';
+      var t2 = mk('div');
+      t2.textContent = '播放结束后自动发放奖励';
+      t2.style.cssText = 'font-size:12px;color:#9fb3cc;';
+      var skip = mk('div');
+      skip.textContent = '跳过（不发奖励）';
+      skip.style.cssText = 'margin-top:8px;padding:8px 18px;border:1px solid rgba(255,255,255,.3);' +
+        'border-radius:999px;font-size:12px;color:#cfe2f5;cursor:pointer;';
+      wrap.appendChild(t1);
+      wrap.appendChild(cnt);
+      wrap.appendChild(t2);
+      wrap.appendChild(skip);
+      append(wrap);
+
+      var left = 3;
+      var done = false;
+      function finish(isEnded) {
+        if (done) return;
+        done = true;
+        try { clearInterval(timer); } catch (e) {}
+        adPlaying = false;
+        if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+        onFinish(isEnded);
+      }
+      var timer = setInterval(function () {
+        left--;
+        cnt.textContent = String(left > 0 ? left : 0);
+        if (left <= 0) finish(true);
+      }, 1000);
+
+      bind.call(skip, 'click', function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        finish(false);
+      });
+      bind.call(wrap, 'touchstart', function (e) { if (e && e.preventDefault) e.preventDefault(); });
+    }
+
+    function createAdMock(cfg) {
+      var loadCbs = [];
+      var errorCbs = [];
+      var closeCbs = [];
+      var loaded = false;
+      var showing = false;
+      function fire(list, arg) {
+        for (var i = 0; i < list.length; i++) {
+          try { list[i](arg); } catch (e) { console.warn('[wx-runtime] ad callback error', e); }
+        }
+      }
+      function off(list, cb) {
+        var i = list.indexOf(cb);
+        if (i >= 0) list.splice(i, 1);
+      }
+      return {
+        adUnitId: (cfg && (cfg.adUnitId || cfg.posId)) || '',
+        posId: (cfg && (cfg.posId || cfg.adUnitId)) || '',
+        style: { top: 0, left: 0, width: 0, height: 0, realWidth: 0, realHeight: 0 },
+        load: function () {
+          return new Promise(function (resolve) {
+            setTimeout(function () {
+              loaded = true;
+              fire(loadCbs, {});
+              resolve({});
+            }, 50);
+          });
+        },
+        show: function () {
+          return new Promise(function (resolve) {
+            if (showing) { resolve({}); return; }
+            showing = true;
+            playOverlay(function (isEnded) {
+              showing = false;
+              resolve({});
+              fire(closeCbs, { isEnded: isEnded });
+            });
+          });
+        },
+        hide: function () {},
+        destroy: function () { loadCbs.length = 0; errorCbs.length = 0; closeCbs.length = 0; },
+        onLoad: function (cb) { if (typeof cb === 'function') { loadCbs.push(cb); if (loaded) setTimeout(function () { cb({}); }, 0); } },
+        offLoad: function (cb) { off(loadCbs, cb); },
+        onError: function (cb) { if (typeof cb === 'function') errorCbs.push(cb); },
+        offError: function (cb) { off(errorCbs, cb); },
+        onClose: function (cb) { if (typeof cb === 'function') closeCbs.push(cb); },
+        offClose: function (cb) { off(closeCbs, cb); }
+      };
+    }
+
+    wx.createRewardedVideoAd = function (cfg) { return createAdMock(cfg); };
+    wx.createInterstitialAd = function (cfg) {
+      var ad = createAdMock(cfg);
+      // 插屏广告不打断游戏：直接视为已展示并关闭
+      ad.show = function () {
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve({}); }, 0);
+        });
+      };
+      return ad;
+    };
+    wx.createBannerAd = function (cfg) {
+      var ad = createAdMock(cfg);
+      ad.show = function () { return new Promise(function (resolve) { resolve({}); }); };
+      return ad;
+    };
+    // 游戏侧会读 .isInMask 判断是否处于直投广告遮罩，返回 null 会抛错
+    wx.getDirectAdStatusSync = function () { return { isInMask: false, status: 0, code: 0 }; };
+  })();
   wx.showModal = function (opt) { opt && opt.success && opt.success({ confirm: true, cancel: false }); };
   wx.getClipboardData = function (opt) { opt && opt.success && opt.success({ data: '' }); };
   wx.getSetting = function (opt) { opt && opt.success && opt.success({ authSetting: {} }); };
