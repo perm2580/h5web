@@ -1,4 +1,4 @@
-﻿# SPEC — 模块化 H5 游戏门户实施规格
+# SPEC — 模块化 H5 游戏门户实施规格
 
 > 文档类型：implementation spec
 > 状态：待执行
