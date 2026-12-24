@@ -32,7 +32,12 @@ jobs:
 
       - name: Build Docker image
         run: |
-          docker build -f docker/Dockerfile -t "${IMAGE_NAME}:${{ steps.version.outputs.value }}" .
+          set -o pipefail
+          if ! docker build -f docker/Dockerfile -t "${IMAGE_NAME}:${{ steps.version.outputs.value }}" . 2>&1 | tee /tmp/build.log; then
+            echo "::error::docker build 失败，日志尾部如下"
+            tail -n 30 /tmp/build.log | sed 's/%/%25/g; s/\r//g' | awk '{print "::error::" $0}'
+            exit 1
+          fi
           if [ "${{ steps.creds.outputs.ready }}" = "true" ]; then
             docker tag "${IMAGE_NAME}:${{ steps.version.outputs.value }}" "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:${{ steps.version.outputs.value }}"
             docker tag "${IMAGE_NAME}:${{ steps.version.outputs.value }}" "${{ secrets.DOCKERHUB_USERNAME }}/${IMAGE_NAME}:latest"
