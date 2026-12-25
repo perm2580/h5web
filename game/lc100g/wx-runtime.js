@@ -88,6 +88,69 @@
   // 必须在 game.js 之前捕获原生 XHR：微信适配层会用 wx.request 包装并替换 window.XMLHttpRequest，
   // 那层包装无法同步读取本地同源文件，会直接打断引擎插件与资源加载。
   var NativeXHR = window.XMLHttpRequest;
+  // 严格断网：仅允许同源 / data: / blob:，任何外部域名请求一律拦截，确保脱离微信与外网可运行。
+  // 微信适配层在 game.js 中会替换 window.XMLHttpRequest / WebSocket，因此 index.html 在 game.js
+  // 之后会再次调用本函数，锁死最终生效的全局网络入口。
+  window.__LC_OFFLINE_GUARD__ = function () {
+    var origin = location.protocol + '//' + location.host;
+    function isLocalUrl(u) {
+      var s = String(u == null ? '' : u);
+      if (/^(data:|blob:)/i.test(s)) return true;
+      if (/^https?:\/\//i.test(s)) return s === origin || s.indexOf(origin + '/') === 0;
+      return true;
+    }
+    var XHR = window.XMLHttpRequest;
+    if (XHR && XHR.prototype && !XHR.prototype.__lcOffline) {
+      XHR.prototype.__lcOffline = true;
+      var nativeOpen = XHR.prototype.open;
+      var nativeSend = XHR.prototype.send;
+      XHR.prototype.open = function (method, url) {
+        var blocked = !isLocalUrl(url);
+        this.__lcOfflineBlocked = blocked;
+        return nativeOpen.apply(this, [method, blocked ? 'about:blank' : url].concat(Array.prototype.slice.call(arguments, 2)));
+      };
+      XHR.prototype.send = function () {
+        if (this.__lcOfflineBlocked) {
+          // 模拟网络失败而非抛异常，避免未捕获异常打断游戏业务回调链
+          var self = this;
+          try { Object.defineProperty(self, 'status', { value: 0, configurable: true }); } catch (e) {}
+          try { Object.defineProperty(self, 'readyState', { value: 4, configurable: true }); } catch (e) {}
+          try { self.onreadystatechange && self.onreadystatechange(); } catch (e) {}
+          try { self.onerror && self.onerror(new Error('offline blocked')); } catch (e) {}
+          try { self.onloadend && self.onloadend(); } catch (e) {}
+          return;
+        }
+        return nativeSend.apply(this, arguments);
+      };
+    }
+    if (window.fetch && !window.fetch.__lcOffline) {
+      var nativeFetch = window.fetch;
+      var wrappedFetch = function (input) {
+        var u = typeof input === 'string' ? input : (input && input.url);
+        if (!isLocalUrl(u)) return Promise.reject(new Error('offline blocked: ' + u));
+        return nativeFetch.apply(this, arguments);
+      };
+      wrappedFetch.__lcOffline = true;
+      window.fetch = wrappedFetch;
+    }
+    if (window.WebSocket && !window.WebSocket.__lcOffline) {
+      var stubWS = function () {
+        return { readyState: 3, close: function () {}, send: function () {},
+          addEventListener: function () {}, removeEventListener: function () {} };
+      };
+      stubWS.__lcOffline = true;
+      window.WebSocket = stubWS;
+    }
+    if (window.EventSource && !window.EventSource.__lcOffline) {
+      var stubES = function () {
+        return { close: function () {}, addEventListener: function () {}, removeEventListener: function () {} };
+      };
+      stubES.__lcOffline = true;
+      window.EventSource = stubES;
+    }
+    if (navigator.sendBeacon) navigator.sendBeacon = function () { return false; };
+  };
+  window.__LC_OFFLINE_GUARD__();
   var dpr = Math.min(window.devicePixelRatio || 1, 3);
   var viewport = { width: Math.max(320, window.innerWidth || 375), height: Math.max(480, window.innerHeight || 667) };
 
@@ -137,7 +200,14 @@
     }
     return list;
   }
+  // atomHome 分包只有带版本号的 config.96b5f.json；兜底重定向无版本号的 config.json 请求，
+  // 防止 settings.bundleVers 缺失或旧缓存导致 404 与空配置，进而使 homeUI 永久停在载入界面。
+  function normalizeConfigPath(path) {
+    var p = String(path == null ? '' : path).replace(/^\/+/, '');
+    return p === 'subpackages/atomHome/config.json' ? 'subpackages/atomHome/config.96b5f.json' : path;
+  }
   function readSyncAny(path, binary) {
+    path = normalizeConfigPath(path);
     var vp = String(path == null ? '' : path).replace(/^\/+/, '');
     if (virtualFiles[vp]) {
       var vf = virtualFiles[vp];
@@ -155,6 +225,7 @@
     throw lastErr || new Error('read failed: ' + path);
   }
   function existsSyncAny(path) {
+    path = normalizeConfigPath(path);
     var vp = String(path == null ? '' : path).replace(/^\/+/, '');
     if (virtualFiles[vp]) return true;
     if (/^(https?:|wxfile:)/i.test(vp)) return false;
