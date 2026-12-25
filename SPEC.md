@@ -411,7 +411,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.010
+    image: temp2580/wgame:1.011
     network_mode: bridge
     logging:
       options:
@@ -433,7 +433,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.010`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.011`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
