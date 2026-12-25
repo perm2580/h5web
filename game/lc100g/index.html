@@ -363,5 +363,14 @@
   </script>
   <script src="wx-runtime.js"></script>
   <script src="game.js"></script>
+  <script>
+  (function () {
+    var g = window.__LC_OFFLINE_GUARD__;
+    if (!g) return;
+    g();
+    window.addEventListener('load', g);
+    [1000, 3000, 8000, 15000].forEach(function (ms) { setTimeout(g, ms); });
+  })();
+  </script>
 </body>
 </html>
