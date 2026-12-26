@@ -54,46 +54,55 @@
     #boot.hidden { display: none; }
   </style>
   <script>
-  /* 竖屏自适应：容器为横屏时按 750:1334 竖屏比例居中渲染（两侧留黑边）；真实手机竖屏直接铺满。
-     画布 CSS 尺寸与引擎逻辑尺寸严格一致（vw × vh），只做居中、不做二次缩放，
-     避免安卓 Edge 因 visualViewport 高度变化把画面缩小一圈并导致触控坐标错位。
-     URL 加 ?landscape=1 可关闭该适配，回退到铺满容器的横屏渲染。 */
+  /* 全屏自适应：画布始终铺满 iframe 容器，不做二次 letterbox 缩放。
+     innerWidth/innerHeight/screen 与 __LC_VIEWPORT__ 均按实时容器尺寸动态读取，
+     安卓 Edge 地址栏收起/展开或旋转屏幕时，画布 CSS 尺寸、像素尺寸与引擎 view 同步更新，
+     避免留黑边以及触控坐标与显示位置错位。 */
   (function () {
-    var RATIO = 750 / 1334;
-    var realW = document.documentElement.clientWidth || window.innerWidth || 375;
-    var realH = document.documentElement.clientHeight || window.innerHeight || 667;
-    var wide = realW / realH > RATIO + 0.02 && !/[?&]landscape=1/.test(location.search);
-    var vw = wide ? Math.max(320, Math.round(realH * RATIO)) : realW;
-    var vh = realH;
-    window.__LC_VIEWPORT__ = { realW: realW, realH: realH, vw: vw, vh: vh, portraitFit: wide };
-    // 始终固定逻辑视口，保证 wx-runtime.js / game.js / CSS 画布三者尺寸一致
-    try { Object.defineProperty(window, 'innerWidth', { get: function () { return vw; }, configurable: true }); } catch (e) {}
-    try { Object.defineProperty(window, 'innerHeight', { get: function () { return vh; }, configurable: true }); } catch (e) {}
+    var de = document.documentElement;
+    function size() {
+      var w = de.clientWidth || window.innerWidth || 375;
+      var h = de.clientHeight || window.innerHeight || 667;
+      return { w: w, h: h };
+    }
+    window.__LC_VIEWPORT__ = {
+      get realW() { return size().w; },
+      get realH() { return size().h; },
+      get vw() { return size().w; },
+      get vh() { return size().h; },
+      portraitFit: false
+    };
+    try { Object.defineProperty(window, 'innerWidth', { get: function () { return size().w; }, configurable: true }); } catch (e) {}
+    try { Object.defineProperty(window, 'innerHeight', { get: function () { return size().h; }, configurable: true }); } catch (e) {}
     try {
-      Object.defineProperty(window.screen, 'width', { get: function () { return vw; }, configurable: true });
-      Object.defineProperty(window.screen, 'height', { get: function () { return vh; }, configurable: true });
-      Object.defineProperty(window.screen, 'availWidth', { get: function () { return vw; }, configurable: true });
-      Object.defineProperty(window.screen, 'availHeight', { get: function () { return vh; }, configurable: true });
+      Object.defineProperty(window.screen, 'width', { get: function () { return size().w; }, configurable: true });
+      Object.defineProperty(window.screen, 'height', { get: function () { return size().h; }, configurable: true });
+      Object.defineProperty(window.screen, 'availWidth', { get: function () { return size().w; }, configurable: true });
+      Object.defineProperty(window.screen, 'availHeight', { get: function () { return size().h; }, configurable: true });
     } catch (e) {}
     function center() {
       var cv = document.querySelector('#game-canvas') || document.querySelector('canvas');
-      if (!cv) return;
-      var curW = document.documentElement.clientWidth || realW;
-      var curH = document.documentElement.clientHeight || realH;
-      cv.style.setProperty('position', 'fixed', 'important');
-      cv.style.setProperty('left', Math.round(Math.max(0, (curW - vw) / 2)) + 'px', 'important');
-      cv.style.setProperty('top', Math.round(Math.max(0, (curH - vh) / 2)) + 'px', 'important');
-      cv.style.setProperty('width', vw + 'px', 'important');
-      cv.style.setProperty('height', vh + 'px', 'important');
-      cv.style.setProperty('max-width', 'none', 'important');
-      cv.style.setProperty('max-height', 'none', 'important');
-      cv.style.setProperty('margin', '0', 'important');
+      var s = size();
+      if (cv) {
+        cv.style.setProperty('position', 'fixed', 'important');
+        cv.style.setProperty('left', '0px', 'important');
+        cv.style.setProperty('top', '0px', 'important');
+        cv.style.setProperty('width', s.w + 'px', 'important');
+        cv.style.setProperty('height', s.h + 'px', 'important');
+        cv.style.setProperty('max-width', 'none', 'important');
+        cv.style.setProperty('max-height', 'none', 'important');
+        cv.style.setProperty('margin', '0', 'important');
+      }
+      try { window.__LC_APPLY_PERF__ && window.__LC_APPLY_PERF__(); } catch (e) {}
     }
     center();
     [300, 1000, 2500].forEach(function (ms) { setTimeout(center, ms); });
     window.addEventListener('resize', center);
     window.addEventListener('orientationchange', function () { setTimeout(center, 200); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', center);
+    if (window.ResizeObserver) {
+      try { new ResizeObserver(center).observe(de); } catch (e) {}
+    }
   })();
   </script>
   <script>

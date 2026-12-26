@@ -46,6 +46,22 @@ footer {
 #game-container { display: flex; justify-content: center; position: relative; }
 #game-frame { display: block; width: 100%; max-width: 420px; height: calc(var(--vvh) - var(--nav-h)); border: 0; background: #000; }
 
+/* 游戏激活态：游戏画面铺满整个视口，不保留门户导航、内边距或宽度上限 */
+body.game-active { padding-bottom: 0 !important; overflow: hidden; }
+body.game-active header,
+body.game-active footer,
+body.game-active .bottom-nav { display: none !important; }
+body.game-active main { padding-bottom: 0 !important; height: 100dvh; }
+body.game-active #game-view .chat-wrap,
+body.game-active #game-view .chat-card,
+body.game-active #game-container {
+  padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important;
+  width: 100%; max-width: none !important; height: 100dvh !important; min-height: 0 !important;
+}
+body.game-active #game-frame {
+  width: 100% !important; max-width: none !important; height: 100dvh !important;
+}
+
 /* 下拉刷新 */
 #home-view { overscroll-behavior-y: contain; }
 .pull-refresh {

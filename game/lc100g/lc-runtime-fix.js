@@ -1,4 +1,4 @@
-/*! 连闯100关 · 浏览器运行时补丁：音频生命周期、触控真实 rect、渲染像素比上限。
+/*! 连闯100关 · 浏览器运行时补丁：零延迟音频、触控真实 rect、渲染像素比上限与视口同步。
     加载顺序：wx-runtime.js → 本文件 → game.js → index.html 尾部调用 __LC_APPLY_PERF__。 */
 (function () {
   'use strict';
@@ -26,9 +26,26 @@
   WIN.__LC_RESTORE_RECT__ = restoreRect;
   restoreRect();
 
-  // 2) 音频：按 src 复用已加载元素（避免每次 play 重设 src 造成滞后），
-  //    stop/destroy 彻底释放并触发 onStop，提供全局停止入口防止退出后残留音效。
+  // 2) 音频：Web Audio 预解码缓存 + AudioBufferSourceNode 立即播放，消除 <audio> 每次
+  //    重新 load/decode 带来的 160~300ms 延迟；stop 只停当前音源、不清缓存，
+  //    保证退出战斗立即静音且后续音效零延迟；解码失败时回退 <audio> 元素。
   var audioContexts = [];
+  var AudioCtor = WIN.AudioContext || WIN.webkitAudioContext;
+  var actx = null;
+  function audioCtx() {
+    if (!AudioCtor) return null;
+    try {
+      if (!actx) actx = new AudioCtor();
+      if (actx.state === 'suspended') actx.resume().catch(function () {});
+      return actx;
+    } catch (e) { return null; }
+  }
+  // 移动端首次用户手势解锁 AudioContext
+  ['touchstart', 'mousedown', 'pointerdown', 'keydown'].forEach(function (ev) {
+    WIN.addEventListener(ev, function () { audioCtx(); }, { passive: true });
+  });
+
+  var bufferCache = Object.create(null);
   function resolveAudioSrc(src) {
     var s = String(src || '');
     if (!s) return '';
@@ -37,14 +54,28 @@
     }
     return s;
   }
+  function getBuffer(url) {
+    if (bufferCache[url]) return bufferCache[url];
+    var p = fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('audio http ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (ab) {
+      var c = audioCtx();
+      return c ? c.decodeAudioData(ab) : null;
+    }).catch(function () { return null; });
+    bufferCache[url] = p;
+    return p;
+  }
+
   function stopAllAudio() {
     for (var i = 0; i < audioContexts.length; i++) {
       try { audioContexts[i].stop(); } catch (e) {}
     }
     try {
+      // 只暂停原生 <audio>，不清空 src，避免破坏已加载资源
       var els = nativeGetElementsByTagName.call(DOC, 'audio');
       for (var j = 0; j < els.length; j++) {
-        try { els[j].pause(); els[j].removeAttribute('src'); els[j].load(); } catch (e) {}
+        try { els[j].pause(); } catch (e) {}
       }
     } catch (e) {}
   }
@@ -52,34 +83,143 @@
   WIN.addEventListener('pagehide', stopAllAudio);
 
   function createAudio() {
-    var audio = nativeCreateElement.call(DOC, 'audio');
-    audio.preload = 'auto';
-    var ctxEvents = { play: [], pause: [], stop: [] };
+    var fallback = null; // 仅在 Web Audio 不可用或解码失败时创建 <audio>
+    var state = {
+      src: '', autoplay: false, loop: false, volume: 1, duration: 0, paused: true,
+      buffer: null, source: null, gain: null, startedAt: 0, offset: 0, gen: 0,
+      playing: false
+    };
+    var ctxEvents = { play: [], pause: [], stop: [], canplay: [], ended: [], error: [], loaded: [] };
     function fire(ev) {
-      (ctxEvents[ev] || []).forEach(function (cb) { try { cb(); } catch (e) {} });
+      (ctxEvents[ev] || []).slice().forEach(function (cb) { try { cb(); } catch (e) {} });
     }
-    var loadedSrc = '';
-    var ctx = { src: '', autoplay: false, loop: false, volume: 1, duration: 0, currentTime: 0, paused: true,
+    function nowTime() {
+      var c = audioCtx();
+      if (!state.playing || !c) return state.offset;
+      var t = state.offset + (c.currentTime - state.startedAt);
+      return state.loop && state.duration ? t % state.duration : t;
+    }
+    function stopSource() {
+      if (state.source) {
+        try { state.source.onended = null; state.source.stop(0); } catch (e) {}
+        try { state.source.disconnect(); } catch (e) {}
+        state.source = null;
+      }
+      if (state.gain) {
+        try { state.gain.disconnect(); } catch (e) {}
+        state.gain = null;
+      }
+    }
+    function startBuffer(buf, t) {
+      var c = audioCtx();
+      if (!c || !buf) return false;
+      stopSource();
+      try {
+        var srcNode = c.createBufferSource();
+        var gainNode = c.createGain();
+        srcNode.buffer = buf;
+        srcNode.loop = !!state.loop;
+        gainNode.gain.value = state.volume;
+        srcNode.connect(gainNode);
+        gainNode.connect(c.destination);
+        var pos = buf.duration > 0 ? (t % buf.duration) : 0;
+        srcNode.start(0, pos);
+        state.source = srcNode;
+        state.gain = gainNode;
+        state.buffer = buf;
+        state.duration = buf.duration || 0;
+        state.offset = pos;
+        state.startedAt = c.currentTime;
+        state.playing = true;
+        state.paused = false;
+        srcNode.onended = function () {
+          if (state.source !== srcNode || state.loop) return;
+          state.playing = false;
+          state.paused = true;
+          state.offset = 0;
+          state.source = null;
+          fire('ended');
+        };
+        fire('canplay');
+        return true;
+      } catch (e) { return false; }
+    }
+
+    // 回退 <audio>：保留 src，避免重复 load
+    function fallbackPlay(url) {
+      if (!fallback) {
+        fallback = nativeCreateElement.call(DOC, 'audio');
+        fallback.preload = 'auto';
+      }
+      if (url && fallback.getAttribute('src') !== url) {
+        fallback.setAttribute('src', url);
+        fallback.load();
+      }
+      try { fallback.currentTime = state.offset; } catch (e) {}
+      fallback.volume = state.volume;
+      fallback.loop = !!state.loop;
+      var p = fallback.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    function fallbackStop(clearSrc) {
+      if (!fallback) return;
+      try { fallback.pause(); } catch (e) {}
+      try { fallback.currentTime = 0; } catch (e) {}
+      if (clearSrc) {
+        try { fallback.removeAttribute('src'); fallback.load(); } catch (e) {}
+      }
+    }
+
+    var ctx = {
+      src: '', autoplay: false, loop: false, volume: 1, duration: 0, paused: true,
       play: function () {
-        try {
-          var url = resolveAudioSrc(ctx.src);
-          if (url && url !== loadedSrc) { audio.src = url; loadedSrc = url; audio.load(); }
-          if (audio.currentTime > 0 && !audio.ended) {
-            try { audio.currentTime = 0; } catch (e) {}
-          }
-          audio.volume = ctx.volume; audio.loop = ctx.loop;
-          var p = audio.play(); if (p && p.catch) p.catch(function () {});
-          ctx.paused = false; fire('play');
-        } catch (e) {}
+        var url = resolveAudioSrc(ctx.src);
+        state.gen++;
+        var gen = state.gen;
+        if (!url) return;
+        var t = state.offset || 0;
+        // 已解码缓存命中时同步起播，零延迟
+        if (bufferCache[url]) {
+          bufferCache[url].then(function (buf) {
+            if (gen !== state.gen || !buf) return;
+            if (!startBuffer(buf, t)) { state.playing = false; fallbackPlay(url); }
+          });
+        } else if (audioCtx()) {
+          getBuffer(url).then(function (buf) {
+            if (gen !== state.gen) return;
+            if (buf) startBuffer(buf, t);
+            else { state.playing = false; fallbackPlay(url); }
+          });
+        } else {
+          fallbackPlay(url);
+          state.playing = false;
+        }
+        state.paused = false;
+        fire('play');
       },
-      pause: function () { try { audio.pause(); } catch (e) {} ctx.paused = true; fire('pause'); },
+      pause: function () {
+        state.gen++;
+        state.offset = nowTime();
+        state.playing = false;
+        state.paused = true;
+        stopSource();
+        if (fallback) { try { fallback.pause(); } catch (e) {} }
+        fire('pause');
+      },
       stop: function () {
-        try { audio.pause(); } catch (e) {}
-        try { audio.currentTime = 0; } catch (e) {}
-        try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
-        loadedSrc = ''; ctx.paused = true; fire('stop');
+        state.gen++;
+        state.offset = 0;
+        state.playing = false;
+        state.paused = true;
+        stopSource();
+        fallbackStop(false);
+        fire('stop');
       },
-      seek: function (t) { try { audio.currentTime = t; } catch (e) {} },
+      seek: function (t) {
+        state.offset = Math.max(0, Number(t) || 0);
+        if (fallback) { try { fallback.currentTime = state.offset; } catch (e) {} }
+        if (state.playing && state.buffer) startBuffer(state.buffer, state.offset);
+      },
       destroy: function () {
         ctx.stop();
         var idx = audioContexts.indexOf(ctx);
@@ -88,26 +228,30 @@
       onPlay: function (cb) { if (typeof cb === 'function') ctxEvents.play.push(cb); },
       onPause: function (cb) { if (typeof cb === 'function') ctxEvents.pause.push(cb); },
       onStop: function (cb) { if (typeof cb === 'function') ctxEvents.stop.push(cb); },
-      onEnded: function (cb) { audio.addEventListener('ended', cb); },
-      onError: function (cb) { audio.addEventListener('error', cb); },
-      onCanplay: function (cb) { audio.addEventListener('canplay', cb); },
-      offCanplay: function (cb) { audio.removeEventListener('canplay', cb); },
-      offEnded: function (cb) { audio.removeEventListener('ended', cb); },
-      offError: function (cb) { audio.removeEventListener('error', cb); },
-      onSeeked: function (cb) { audio.addEventListener('seeked', cb); },
-      offSeeked: function (cb) { audio.removeEventListener('seeked', cb); },
-      onSeeking: function (cb) { audio.addEventListener('seeking', cb); },
-      offSeeking: function (cb) { audio.removeEventListener('seeking', cb); },
-      onTimeUpdate: function (cb) { audio.addEventListener('timeupdate', cb); },
-      offTimeUpdate: function (cb) { audio.removeEventListener('timeupdate', cb); },
+      onEnded: function (cb) { if (typeof cb === 'function') ctxEvents.ended.push(cb); },
+      onError: function (cb) { if (typeof cb === 'function') ctxEvents.error.push(cb); },
+      onCanplay: function (cb) { if (typeof cb === 'function') ctxEvents.canplay.push(cb); },
+      onLoaded: function (cb) { if (typeof cb === 'function') ctxEvents.loaded.push(cb); },
       onWaiting: function () {},
-      onLoaded: function (cb) { audio.addEventListener('loadedmetadata', cb); },
       offPlay: function (cb) { ctxEvents.play = ctxEvents.play.filter(function (f) { return f !== cb; }); },
       offPause: function (cb) { ctxEvents.pause = ctxEvents.pause.filter(function (f) { return f !== cb; }); },
-      offStop: function (cb) { ctxEvents.stop = ctxEvents.stop.filter(function (f) { return f !== cb; }); }
+      offStop: function (cb) { ctxEvents.stop = ctxEvents.stop.filter(function (f) { return f !== cb; }); },
+      offCanplay: function (cb) { ctxEvents.canplay = ctxEvents.canplay.filter(function (f) { return f !== cb; }); },
+      offEnded: function (cb) { ctxEvents.ended = ctxEvents.ended.filter(function (f) { return f !== cb; }); },
+      offError: function (cb) { ctxEvents.error = ctxEvents.error.filter(function (f) { return f !== cb; }); },
+      offLoaded: function (cb) { ctxEvents.loaded = ctxEvents.loaded.filter(function (f) { return f !== cb; }); },
+      offSeeked: function () {},
+      offSeeking: function () {},
+      onSeeked: function () {},
+      onSeeking: function () {},
+      onTimeUpdate: function () {},
+      offTimeUpdate: function () {}
     };
-    audio.addEventListener('loadedmetadata', function () { ctx.duration = audio.duration || 0; });
-    audio.addEventListener('timeupdate', function () { ctx.currentTime = audio.currentTime || 0; });
+    Object.defineProperty(ctx, 'currentTime', {
+      get: function () { return (fallback && !state.playing) ? (fallback.currentTime || 0) : nowTime(); },
+      set: function (t) { ctx.seek(t); },
+      configurable: true
+    });
     audioContexts.push(ctx);
     return ctx;
   }
@@ -126,10 +270,27 @@
   WIN.__LC_APPLY_PERF__ = function () {
     var cv = WIN.canvas || DOC.getElementById('game-canvas');
     var vp = WIN.__LC_VIEWPORT__;
+    var vw = vp ? vp.vw : WIN.innerWidth;
+    var vh = vp ? vp.vh : WIN.innerHeight;
     if (cv && vp) {
       var k = Math.min(WIN.devicePixelRatio || 1, 2);
-      var w = Math.round(vp.vw * k), h = Math.round(vp.vh * k);
-      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      var w = Math.round(vw * k), h = Math.round(vh * k);
+      if (!WIN.__LC_PERF_INIT__) {
+        WIN.__LC_PERF_INIT__ = true;
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        try {
+          var cc = WIN.cc || (WIN.GameGlobal && WIN.GameGlobal.cc);
+          if (cc && cc.view && cc.view.setDesignResolutionSize) {
+            var d = cc.view.getDesignResolutionSize();
+            cc.view.setDesignResolutionSize(d.width, d.height, cc.ResolutionPolicy.FIXED_WIDTH);
+          } else if (cc && cc.view && cc.view.resize) {
+            cc.view.resize(w, h);
+          }
+        } catch (e) {}
+      }
+      // 视口后续变化（安卓 Edge 地址栏收起/展开、旋屏）时保持画布像素与引擎 view 一致，
+      // 由 CSS 铺满容器 + wx-runtime.js 的 toTouch 按 canvas.width / rect.width 自适应换算，
+      // 避免单独改像素尺寸导致引擎 view 与触控坐标脱节。
     }
     restoreRect();
   };

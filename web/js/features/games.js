@@ -167,9 +167,10 @@ export function openGame(game) {
   }
   if (frame) {
     const landscape = String(game.orientation || '0') === '1';
-    frame.style.maxWidth = landscape ? '100%' : '420px';
+    // 游戏态由 body.game-active 控制全屏铺满；不再用 420px / 减底栏高度限制 iframe
+    frame.style.maxWidth = '100%';
     frame.style.width = '100%';
-    frame.style.height = 'calc(var(--vvh, 100dvh) - var(--nav-h))';
+    frame.style.height = '100dvh';
     if (landscape) {
       if (screen.orientation && screen.orientation.lock) {
         const p = screen.orientation.lock('landscape');
