@@ -224,8 +224,8 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 ├── categories.json      分类清单
 ├── version              版本号文本 YYYYMMDD.N
 └── <user>/              用户存档目录，直接位于 /data 下（如 001、abc）
-    ├── save.json        该用户 localStorage 全量存档
-    ├── hidden.json      该用户隐藏的游戏 id 列表
+    ├── save.json
+    ├── hidden.json
     └── backups/<id>.json  存档备份，最多 5 份
 ```
 
@@ -274,7 +274,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 | `pushSave` | `(silent?:boolean) => Promise<void>` | POST `/api/save`，成功写 `h5_last_sync` |
 | `pullSave` | `(silent?:boolean) => Promise<void>` | GET `/api/save`，`applySave` |
 | `mergeSaves` | `(cloud,local) => object` | `Object.assign({}, cloud, local)`，同名键本机覆盖 |
-| `askSaveDecision` | `(localCount,cloudCount) => Promise<'upload'\|'merge'\|'local'\|'cloud'\|'none'>` | 登录时存档决策 |
+| `askSaveDecision` | `(localCount,cloudCount) => Promise<'upload'|'merge'|'local'|'cloud'|'none'>` | 登录时存档决策 |
 
 同步周期：`SYNC_INTERVAL = 4000` ms；额外触发 `visibilitychange(hidden)`、`beforeunload`、修改应用后、导入存档后。决策期 `syncPaused = true` 暂停上传。
 
@@ -411,7 +411,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.012
+    image: temp2580/wgame:1.013
     network_mode: bridge
     logging:
       options:
@@ -433,7 +433,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.012`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.013`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
