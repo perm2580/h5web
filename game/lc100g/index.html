@@ -12,6 +12,7 @@
       create: Document.prototype.createElement.bind(d),
       getById: Document.prototype.getElementById.bind(d),
       appendToDe: Node.prototype.appendChild.bind(de),
+      nativeRect: HTMLCanvasElement.prototype.getBoundingClientRect,
       on: EventTarget.prototype.addEventListener,
       parentWin: window.parent,
       postToParent: (function () {
@@ -54,63 +55,45 @@
   </style>
   <script>
   /* 竖屏自适应：容器为横屏时按 750:1334 竖屏比例居中渲染（两侧留黑边）；真实手机竖屏直接铺满。
+     画布 CSS 尺寸与引擎逻辑尺寸严格一致（vw × vh），只做居中、不做二次缩放，
+     避免安卓 Edge 因 visualViewport 高度变化把画面缩小一圈并导致触控坐标错位。
      URL 加 ?landscape=1 可关闭该适配，回退到铺满容器的横屏渲染。 */
   (function () {
     var RATIO = 750 / 1334;
-    var realW = window.innerWidth || 375;
-    var realH = window.innerHeight || 667;
+    var realW = document.documentElement.clientWidth || window.innerWidth || 375;
+    var realH = document.documentElement.clientHeight || window.innerHeight || 667;
     var wide = realW / realH > RATIO + 0.02 && !/[?&]landscape=1/.test(location.search);
     var vw = wide ? Math.max(320, Math.round(realH * RATIO)) : realW;
     var vh = realH;
     window.__LC_VIEWPORT__ = { realW: realW, realH: realH, vw: vw, vh: vh, portraitFit: wide };
-    if (wide) {
-      try { Object.defineProperty(window, 'innerWidth', { get: function () { return vw; }, configurable: true }); } catch (e) {}
-      try { Object.defineProperty(window, 'innerHeight', { get: function () { return vh; }, configurable: true }); } catch (e) {}
-      try {
-        Object.defineProperty(window.screen, 'width', { get: function () { return vw; }, configurable: true });
-        Object.defineProperty(window.screen, 'height', { get: function () { return vh; }, configurable: true });
-        Object.defineProperty(window.screen, 'availWidth', { get: function () { return vw; }, configurable: true });
-        Object.defineProperty(window.screen, 'availHeight', { get: function () { return vh; }, configurable: true });
-      } catch (e) {}
-    }
-    var fittedOnce = false;
-    /* 统一自适应：引擎给出的画面尺寸若超出真实视口，等比收缩后居中；未超出时保持原样（宽屏模式按 750:1334 居中留边）。 */
+    // 始终固定逻辑视口，保证 wx-runtime.js / game.js / CSS 画布三者尺寸一致
+    try { Object.defineProperty(window, 'innerWidth', { get: function () { return vw; }, configurable: true }); } catch (e) {}
+    try { Object.defineProperty(window, 'innerHeight', { get: function () { return vh; }, configurable: true }); } catch (e) {}
+    try {
+      Object.defineProperty(window.screen, 'width', { get: function () { return vw; }, configurable: true });
+      Object.defineProperty(window.screen, 'height', { get: function () { return vh; }, configurable: true });
+      Object.defineProperty(window.screen, 'availWidth', { get: function () { return vw; }, configurable: true });
+      Object.defineProperty(window.screen, 'availHeight', { get: function () { return vh; }, configurable: true });
+    } catch (e) {}
     function center() {
       var cv = document.querySelector('#game-canvas') || document.querySelector('canvas');
       if (!cv) return;
-      var r = cv.getBoundingClientRect();
-      var vv2 = window.visualViewport;
-      var curW = Math.round((vv2 && vv2.width) || realW);
-      var curH = Math.round((vv2 && vv2.height) || realH);
-      var w = Math.round(r.width) || vw;
-      var h = Math.round(r.height) || vh;
-      if (w > curW + 1 || h > curH + 1) {
-        var k = Math.min(curW / w, curH / h);
-        w = Math.max(1, Math.floor(w * k));
-        h = Math.max(1, Math.floor(h * k));
-        cv.style.setProperty('max-width', 'none', 'important');
-        cv.style.setProperty('max-height', 'none', 'important');
-        cv.style.setProperty('width', w + 'px', 'important');
-        cv.style.setProperty('height', h + 'px', 'important');
-        cv.style.setProperty('object-fit', 'contain', 'important');
-        fittedOnce = true;
-      }
-      if (wide || fittedOnce) {
-        cv.style.setProperty('position', 'fixed', 'important');
-        cv.style.setProperty('left', Math.round(Math.max(0, (curW - w) / 2)) + 'px', 'important');
-        cv.style.setProperty('top', Math.round(Math.max(0, (curH - h) / 2)) + 'px', 'important');
-        cv.style.setProperty('margin', '0', 'important');
-      }
+      var curW = document.documentElement.clientWidth || realW;
+      var curH = document.documentElement.clientHeight || realH;
+      cv.style.setProperty('position', 'fixed', 'important');
+      cv.style.setProperty('left', Math.round(Math.max(0, (curW - vw) / 2)) + 'px', 'important');
+      cv.style.setProperty('top', Math.round(Math.max(0, (curH - vh) / 2)) + 'px', 'important');
+      cv.style.setProperty('width', vw + 'px', 'important');
+      cv.style.setProperty('height', vh + 'px', 'important');
+      cv.style.setProperty('max-width', 'none', 'important');
+      cv.style.setProperty('max-height', 'none', 'important');
+      cv.style.setProperty('margin', '0', 'important');
     }
-    var n = 0;
-    var timer = setInterval(function () { center(); if (++n > 200) { clearInterval(timer); } }, 300);
     center();
+    [300, 1000, 2500].forEach(function (ms) { setTimeout(center, ms); });
     window.addEventListener('resize', center);
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', center);
-      window.visualViewport.addEventListener('scroll', center);
-    }
-    window.addEventListener('orientationchange', function () { setTimeout(center, 300); });
+    window.addEventListener('orientationchange', function () { setTimeout(center, 200); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', center);
   })();
   </script>
   <script>
@@ -152,12 +135,16 @@
         get: function () { return Object.keys(hit); }, configurable: true
       });
     } catch (e) { window.__LC_GUARD_HIDDEN__ = hit; }
-    var n = 0;
-    var timer = setInterval(function () {
-      sweep();
-      n++;
-      if (n === 240) { clearInterval(timer); timer = setInterval(sweep, 2000); } // 首 96 秒高频，之后 2 秒兜底
-    }, 400);
+    // 仅在场景切换时扫描，避免每 400ms 全场景遍历造成卡顿
+    var lastScene = null, ticks = 0, timer = null;
+    function check() {
+      ticks++;
+      var sc = null;
+      try { var cc = engine(); sc = cc && cc.director && cc.director.getScene(); } catch (e) {}
+      if (sc && sc !== lastScene) { lastScene = sc; sweep(); }
+      if (ticks === 60) { clearInterval(timer); timer = setInterval(check, 3000); }
+    }
+    timer = setInterval(check, 1000);
   })();
   </script>
 </head>
@@ -176,6 +163,8 @@
     // 返回门户首页：同源 postMessage 通知门户退出游戏并销毁 iframe（勿用 location.href='/'，那只会改 iframe 自身）
     function backHome() {
       try { window.__LC_BACK_CALLS__ = (window.__LC_BACK_CALLS__ || 0) + 1; } catch (e) {}
+      // 离开游戏前强制停掉所有音频，避免战斗音效在门户主页继续播放
+      try { window.__LC_STOP_ALL_AUDIO__ && window.__LC_STOP_ALL_AUDIO__(); } catch (e) {}
       // 引擎会改写 window / location / postMessage，因此优先用 __LCN__ 里提前抓好的原生父窗口引用
       var N = window.__LCN__;
       try {
@@ -226,11 +215,11 @@
           var tries = 0;
           var tk = setInterval(function () {
             tries++;
-            if (tries > 80) { clearInterval(tk); return; }
+            if (tries > 20) { clearInterval(tk); return; }
             try {
               am.loadBundle('atomHome', function (err) { if (!err) clearInterval(tk); });
             } catch (e) {}
-          }, 250);
+          }, 500);
         } catch (e) {}
       }
       // 部分降级/缺失纹理会让 spriteFrame.texture 为 null，引擎 updateUVs 每帧抛
@@ -260,8 +249,8 @@
               };
               walk(sc);
             } catch (e) {}
-          }, 400);
-          setTimeout(function () { clearInterval(tk); }, 180000);
+          }, 2000);
+          setTimeout(function () { clearInterval(tk); }, 60000);
         } catch (e) {}
       }
       function buildInPause(cc, pauseUI) {
@@ -298,6 +287,7 @@
         try { node.setSiblingIndex((parent.children || []).length - 1); } catch (e) {}
         return node;
       }
+      var prevHome = false, prevPause = false;
       function tick() {
         try {
           var cc = findCc();
@@ -306,9 +296,18 @@
           installSpriteGuard(cc);
           var sc = cc.director.getScene();
           if (!sc) return;
+          // 退回主页或进入暂停面板时停掉残留战斗音效（不误停主页随后播放的 BGM）
+          var homeUI = findNode(sc, 'homeUI', 0);
+          var pauseUI = findNode(sc, 'gamePauseUI', 0);
+          var isHome = !!(homeUI && homeUI.activeInHierarchy);
+          var isPause = !!(pauseUI && pauseUI.activeInHierarchy);
+          if ((isHome && !prevHome) || (isPause && !prevPause)) {
+            try { window.__LC_STOP_ALL_AUDIO__ && window.__LC_STOP_ALL_AUDIO__(); } catch (e) {}
+          }
+          prevHome = isHome;
+          prevPause = isPause;
           if (made && !made.isValid) made = null;
           if (made && made.activeInHierarchy) return;
-          var pauseUI = findNode(sc, 'gamePauseUI', 0);
           if (!pauseUI || !pauseUI.activeInHierarchy) return;
           var exist = findNode(pauseUI, BTN, 0);
           if (exist) {
@@ -323,7 +322,7 @@
           window.__LC_INJECT_ERR__ = String((e && e.message) || e);
         }
       }
-      setInterval(tick, 500);
+      setInterval(tick, 1000);
       window.__LC_BACK_OK__ = function () { return !!(made && made.isValid && made.activeInHierarchy); };
     })();
 
@@ -362,9 +361,12 @@
     }, 20000);
   </script>
   <script src="wx-runtime.js"></script>
+  <script src="lc-runtime-fix.js"></script>
   <script src="game.js"></script>
   <script>
   (function () {
+    // game.js 已覆写 canvas.getBoundingClientRect 并二次放大画布；恢复真实 rect 与 2x 像素比
+    try { window.__LC_APPLY_PERF__ && window.__LC_APPLY_PERF__(); } catch (e) {}
     var g = window.__LC_OFFLINE_GUARD__;
     if (!g) return;
     g();
