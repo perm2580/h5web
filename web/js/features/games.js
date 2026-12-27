@@ -145,12 +145,28 @@ function unlockOrientation() {
   }
 }
 
+// 目录页点击进入游戏时同步请求一次浏览器全屏（必须在用户手势调用栈内触发）；
+// 不支持或被拒绝时静默降级，仍由 body.game-active 保证 iframe 铺满
+function enterFullscreenOnce() {
+  document.body.classList.add('is-fullscreen');
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    const root = document.documentElement;
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (req) {
+      const p = req.call(root);
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (e) {}
+}
+
 export function openGame(game) {
   const path = String(game.path || '');
   if (!path.startsWith('/game/') || path.includes('://')) {
     toast('游戏路径无效', 'error');
     return;
   }
+  enterFullscreenOnce();
   emit('history:push', {
     name: game.name || '', path, category: game.category || '',
     preview: game.preview || '', hint: game.hint || '', orientation: game.orientation || 0,
