@@ -14,6 +14,14 @@
       appendToDe: Node.prototype.appendChild.bind(de),
       nativeRect: HTMLCanvasElement.prototype.getBoundingClientRect,
       on: EventTarget.prototype.addEventListener,
+      // 引擎垫片会替换 window.localStorage / console，日志模块只用启动时保存的原生引用
+      store: window.localStorage,
+      storeProto: Object.getPrototypeOf(window.localStorage),
+      Blob: window.Blob,
+      createObjectURL: window.URL && window.URL.createObjectURL
+        ? window.URL.createObjectURL.bind(window.URL) : null,
+      revokeObjectURL: window.URL && window.URL.revokeObjectURL
+        ? window.URL.revokeObjectURL.bind(window.URL) : null,
       parentWin: window.parent,
       postToParent: (function () {
         var p = window.parent;
@@ -52,6 +60,37 @@
     #boot button { width: 100%; height: 44px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #00c8ff, #ff2ea6); cursor: pointer; }
     #boot.error p { color: #ffb4b4; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 240px; overflow: auto; }
     #boot.hidden { display: none; }
+    #lc-settings-panel {
+      position: fixed; inset: 0; z-index: 2147483005; display: none;
+      align-items: center; justify-content: center; padding: 20px;
+      background: rgba(4,8,18,.72); color: #e8f4ff;
+    }
+    #lc-settings-panel .lc-card {
+      width: 100%; max-width: 340px; padding: 18px 16px; border-radius: 14px;
+      background: #101a2e; border: 1px solid rgba(0,200,255,.35);
+      box-shadow: 0 12px 36px rgba(0,0,0,.5); font-size: 14px;
+    }
+    #lc-settings-panel .lc-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; font-size: 16px; font-weight: 700;
+    }
+    #lc-settings-panel .lc-head button {
+      height: 28px; padding: 0 10px; border: 1px solid rgba(255,255,255,.3);
+      border-radius: 8px; background: rgba(255,255,255,.08); color: #e8f4ff;
+      font-size: 12px; cursor: pointer;
+    }
+    #lc-settings-panel .lc-row {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 12px; cursor: pointer;
+    }
+    #lc-settings-panel .lc-row input { width: 18px; height: 18px; accent-color: #00c8ff; }
+    #lc-settings-panel #lc-log-download {
+      width: 100%; height: 38px; border: 0; border-radius: 10px;
+      background: linear-gradient(135deg, #00c8ff, #2b7bff); color: #fff;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    #lc-settings-panel #lc-log-download:disabled { opacity: .45; cursor: default; }
+    #lc-settings-panel .lc-hint { margin-top: 10px; font-size: 11px; color: #9fb3cc; line-height: 1.5; word-break: break-all; }
+    #lc-settings-panel .lc-note { margin-top: 8px; font-size: 11px; color: #6f86a3; line-height: 1.5; }
   </style>
   <script>
   /* 全屏自适应：画布始终铺满 iframe 容器，不做二次 letterbox 缩放。
@@ -158,6 +197,19 @@
   </script>
 </head>
 <body>
+
+  <div id="lc-settings-panel">
+    <div class="lc-card">
+      <div class="lc-head">
+        <span>游戏设置</span>
+        <button id="lc-settings-close" type="button">关闭</button>
+      </div>
+      <label class="lc-row"><input id="lc-log-toggle" type="checkbox"> 记录日志（全部等级）</label>
+      <button id="lc-log-download" type="button">下载日志</button>
+      <div id="lc-log-hint" class="lc-hint"></div>
+      <div class="lc-note">日志仅保存在本机浏览器，不含账号与存档内容；取消勾选自动删除，每次进入游戏自动清理更早的日志。</div>
+    </div>
+  </div>
 
   <div id="boot">
     <div class="wrap">
@@ -382,6 +434,7 @@
       }
     }, 20000);
   </script>
+  <script src="lc-logger.js"></script>
   <script src="wx-runtime.js"></script>
   <script src="audio-manifest.js"></script>
   <script src="lc-runtime-fix.js"></script>
