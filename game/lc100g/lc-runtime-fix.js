@@ -1,5 +1,5 @@
-/*! 连闯100关 · 浏览器运行时补丁：零延迟音频、触控真实 rect、渲染像素比上限与视口同步。
-    加载顺序：wx-runtime.js → 本文件 → game.js → index.html 尾部调用 __LC_APPLY_PERF__。 */
+/*! 连闯100关 · 浏览器运行时补丁：全量预解码音频、触控真实 rect、渲染像素比上限与视口同步。
+    加载顺序：wx-runtime.js → audio-manifest.js → 本文件 → game.js → index.html 尾部启动预加载并调用 __LC_APPLY_PERF__。 */
 (function () {
   'use strict';
   var WIN = window, DOC = document;
@@ -26,26 +26,37 @@
   WIN.__LC_RESTORE_RECT__ = restoreRect;
   restoreRect();
 
-  // 2) 音频：Web Audio 预解码缓存 + AudioBufferSourceNode 立即播放，消除 <audio> 每次
-  //    重新 load/decode 带来的 160~300ms 延迟；stop 只停当前音源、不清缓存，
-  //    保证退出战斗立即静音且后续音效零延迟；解码失败时回退 <audio> 元素。
+  // 2) 音频：进入游戏加载阶段把全部 85 个 mp3 一次性 fetch + 解码为 AudioBuffer 常驻缓存，
+  //    play() 命中后同步 AudioBufferSourceNode.start()，消除首次触发时的 fetch/decode 延迟；
+  //    stop 只停当前音源、不清缓存，保证退出战斗立即静音且后续音效零延迟；
+  //    退出到目录页或启动另一个游戏时 __LC_RELEASE_ALL_AUDIO__ 清空缓存并关闭 AudioContext，
+  //    避免 PCM 常驻门户内存；解码失败时回退 <audio> 元素。
   var audioContexts = [];
   var AudioCtor = WIN.AudioContext || WIN.webkitAudioContext;
   var actx = null;
+  var gestureUnlocked = false;
   function audioCtx() {
     if (!AudioCtor) return null;
     try {
-      if (!actx) actx = new AudioCtor();
-      if (actx.state === 'suspended') actx.resume().catch(function () {});
+      if (!actx || actx.state === 'closed') actx = new AudioCtor();
+      // 仅在用户手势之后 resume，避免加载阶段反复触发浏览器自动播放警告
+      if (gestureUnlocked && actx.state === 'suspended') actx.resume().catch(function () {});
       return actx;
     } catch (e) { return null; }
   }
   // 移动端首次用户手势解锁 AudioContext
   ['touchstart', 'mousedown', 'pointerdown', 'keydown'].forEach(function (ev) {
-    WIN.addEventListener(ev, function () { audioCtx(); }, { passive: true });
+    WIN.addEventListener(ev, function () { gestureUnlocked = true; audioCtx(); }, { passive: true });
   });
 
-  var bufferCache = Object.create(null);
+  var bufferCache = Object.create(null);   // url -> Promise<AudioBuffer|null>
+  var readyBuffers = Object.create(null);  // url -> AudioBuffer（预解码完成，可同步起播）
+  var preloadStatus = { total: 0, done: 0, failed: 0, pcmBytes: 0, started: false, finished: false, elapsedMs: 0 };
+  try {
+    Object.defineProperty(WIN, '__LC_AUDIO_STATUS__', {
+      get: function () { return preloadStatus; }, configurable: true
+    });
+  } catch (e) { WIN.__LC_AUDIO_STATUS__ = preloadStatus; }
   function resolveAudioSrc(src) {
     var s = String(src || '');
     if (!s) return '';
@@ -55,6 +66,7 @@
     return s;
   }
   function getBuffer(url) {
+    if (readyBuffers[url]) return Promise.resolve(readyBuffers[url]);
     if (bufferCache[url]) return bufferCache[url];
     var p = fetch(url).then(function (r) {
       if (!r.ok) throw new Error('audio http ' + r.status);
@@ -62,9 +74,70 @@
     }).then(function (ab) {
       var c = audioCtx();
       return c ? c.decodeAudioData(ab) : null;
+    }).then(function (buf) {
+      if (buf) readyBuffers[url] = buf;
+      return buf;
     }).catch(function () { return null; });
     bufferCache[url] = p;
     return p;
+  }
+
+  // 全量预加载：6 并发、单文件 8s 超时、每个完成后让出主线程，避免长任务卡住加载界面
+  function preloadAllAudio(list, onProgress) {
+    if (preloadStatus.started) return Promise.resolve(preloadStatus);
+    preloadStatus.started = true;
+    var t0 = Date.now();
+    var seen = Object.create(null), urls = [];
+    (list || []).forEach(function (item) {
+      var u = resolveAudioSrc(item);
+      if (u && !seen[u]) { seen[u] = 1; urls.push(u); }
+    });
+    preloadStatus.total = urls.length;
+    var idx = 0, done = 0, failed = 0, pcmBytes = 0;
+    return new Promise(function (resolve) {
+      function finish() {
+        preloadStatus.done = done;
+        preloadStatus.failed = failed;
+        preloadStatus.pcmBytes = pcmBytes;
+        preloadStatus.finished = true;
+        preloadStatus.elapsedMs = Date.now() - t0;
+        WIN.__LC_AUDIO_PRELOAD_DONE__ = true;
+        resolve(preloadStatus);
+      }
+      if (!urls.length || !AudioCtor) { finish(); return; }
+      function next() {
+        if (idx >= urls.length) {
+          if (done + failed >= urls.length) finish();
+          return;
+        }
+        var url = urls[idx++];
+        var timer = null;
+        var task = fetch(url).then(function (r) {
+          if (!r.ok) throw new Error('audio http ' + r.status);
+          return r.arrayBuffer();
+        }).then(function (ab) {
+          var c = audioCtx();
+          if (!c) throw new Error('no AudioContext');
+          return c.decodeAudioData(ab);
+        }).then(function (buf) {
+          if (buf && buf.duration > 0) {
+            readyBuffers[url] = buf;
+            bufferCache[url] = Promise.resolve(buf);
+            pcmBytes += Math.round(buf.length * buf.numberOfChannels * 4);
+          } else throw new Error('empty audio buffer');
+        }).catch(function () { failed++; });
+        var guard = new Promise(function (r) { timer = setTimeout(r, 8000); });
+        Promise.race([task, guard]).then(function () {
+          if (timer) clearTimeout(timer);
+          done++;
+          preloadStatus.done = done;
+          preloadStatus.failed = failed;
+          try { onProgress && onProgress(done, urls.length, failed); } catch (e) {}
+          setTimeout(next, 0);
+        });
+      }
+      for (var i = 0; i < Math.min(6, urls.length); i++) next();
+    });
   }
 
   function stopAllAudio() {
@@ -72,15 +145,50 @@
       try { audioContexts[i].stop(); } catch (e) {}
     }
     try {
-      // 只暂停原生 <audio>，不清空 src，避免破坏已加载资源
+      // 仅暂停原生 <audio>，不清空 src，避免破坏已加载资源
       var els = nativeGetElementsByTagName.call(DOC, 'audio');
       for (var j = 0; j < els.length; j++) {
         try { els[j].pause(); } catch (e) {}
       }
     } catch (e) {}
   }
+  // 释放全部解码缓存与音频上下文：仅在回到目录页 / 切换游戏 / 页面卸载时调用
+  function releaseAllAudio() {
+    stopAllAudio();
+    readyBuffers = Object.create(null);
+    bufferCache = Object.create(null);
+    if (actx) {
+      try { actx.close(); } catch (e) {}
+      actx = null;
+    }
+    try {
+      var els = nativeGetElementsByTagName.call(DOC, 'audio');
+      for (var i = 0; i < els.length; i++) {
+        try { els[i].removeAttribute('src'); els[i].load(); } catch (e) {}
+      }
+    } catch (e) {}
+    preloadStatus.started = false;
+    preloadStatus.finished = false;
+    preloadStatus.total = 0;
+    preloadStatus.done = 0;
+    preloadStatus.failed = 0;
+    preloadStatus.pcmBytes = 0;
+    preloadStatus.elapsedMs = 0;
+    WIN.__LC_AUDIO_PRELOAD_DONE__ = false;
+    WIN.__LC_AUDIO_RELEASED__ = (WIN.__LC_AUDIO_RELEASED__ || 0) + 1;
+  }
   WIN.__LC_STOP_ALL_AUDIO__ = stopAllAudio;
-  WIN.addEventListener('pagehide', stopAllAudio);
+  WIN.__LC_PRELOAD_ALL_AUDIO__ = preloadAllAudio;
+  WIN.__LC_RELEASE_ALL_AUDIO__ = releaseAllAudio;
+  WIN.addEventListener('pagehide', releaseAllAudio);
+  // 门户卸载 iframe 或切换游戏时主动发消息通知释放
+  if (WIN.__LCN__ && WIN.__LCN__.on) {
+    try {
+      WIN.__LCN__.on.call(WIN, 'message', function (e) {
+        if (e && e.data && e.data.type === 'portal:release-audio') releaseAllAudio();
+      });
+    } catch (e) {}
+  }
 
   function createAudio() {
     var fallback = null; // 仅在 Web Audio 不可用或解码失败时创建 <audio>
@@ -178,8 +286,11 @@
         var gen = state.gen;
         if (!url) return;
         var t = state.offset || 0;
-        // 已解码缓存命中时同步起播，零延迟
-        if (bufferCache[url]) {
+        // 预解码缓存命中时同步起播，零延迟（连 Promise 微任务都不经过）
+        var hit = readyBuffers[url];
+        if (hit) {
+          if (!startBuffer(hit, t)) { state.playing = false; fallbackPlay(url); }
+        } else if (bufferCache[url]) {
           bufferCache[url].then(function (buf) {
             if (gen !== state.gen || !buf) return;
             if (!startBuffer(buf, t)) { state.playing = false; fallbackPlay(url); }
