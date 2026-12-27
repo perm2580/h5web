@@ -398,7 +398,7 @@ ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 
 - `mkdir -p /data`（用户存档目录直接位于 `/data/<user>`，如 `/data/001`、`/data/abc`）。
 - 缺文件则从 `/app/defaults/` 与 `/app/version` 初始化 `/data`（幂等）。
-- 后台启动 `python3 /app/server.py` 与 `nginx -g 'daemon off;'`。
+- 后台启动 `python3 /app/server.py` 与 `nginx -g 'daemon off;'`
 - `trap` 转发 SIGTERM/SIGINT/QUIT/HUP 给子进程。
 - 用 `kill -0` 轮询两子进程；任一退出则停掉另一个并退出。禁止 `wait -n`（NAS 休眠/备份场景会异常退出 147）。
 
@@ -411,7 +411,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.015
+    image: temp2580/wgame:1.016
     network_mode: bridge
     logging:
       options:
@@ -433,7 +433,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.015`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.016`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
