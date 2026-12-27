@@ -28,10 +28,110 @@
 
   // 2) 音频：进入游戏加载阶段把全部 85 个 mp3 一次性 fetch + 解码为 AudioBuffer 常驻缓存，
   //    play() 命中后同步 AudioBufferSourceNode.start()，消除首次触发时的 fetch/decode 延迟；
-  //    stop 只停当前音源、不清缓存，保证退出战斗立即静音且后续音效零延迟；
-  //    退出到目录页或启动另一个游戏时 __LC_RELEASE_ALL_AUDIO__ 清空缓存并关闭 AudioContext，
-  //    避免 PCM 常驻门户内存；解码失败时回退 <audio> 元素。
+  //    按 __LC_AUDIO_POLICY__ 分级：英雄技能 / 开场 / 结束 / BGM 不排队直接播放，
+  //    小兵音频限流且低权重优先丢弃，其余音效中等权重；不设等待队列、不全局顶替；
+  //    切换画面时 __LC_END_AUDIO_ON_SCENE_CHANGE__ 立即结束所有音源（含关键音），
+  //    退出到目录页或启动另一个游戏时 __LC_RELEASE_ALL_AUDIO__ 清空缓存并关闭 AudioContext；
+  //    解码失败时回退 <audio> 元素。
   var audioContexts = [];
+  var policy = WIN.__LC_AUDIO_POLICY__ || { high: [], low: [], limits: {} };
+  var LIMITS = policy.limits || {};
+  if (LIMITS.high == null) LIMITS.high = 6;
+  if (LIMITS.normal == null) LIMITS.normal = 4;
+  if (LIMITS.low == null) LIMITS.low = 3;
+  if (LIMITS.total == null) LIMITS.total = 8;
+  if (LIMITS.sceneSuppressLowMs == null) LIMITS.sceneSuppressLowMs = 600;
+  var highSet = Object.create(null), lowSet = Object.create(null);
+  (function () {
+    function abs(u) {
+      var s = String(u || '');
+      if (!s) return '';
+      if (s.charAt(0) !== '/' && !/^(https?:|data:|blob:|wxfile:)/i.test(s)) {
+        return /^[^/]+\/(native|import)\//.test(s) ? BASE + 'assets/' + s : BASE + s;
+      }
+      return s;
+    }
+    (policy.high || []).forEach(function (u) { highSet[u] = 1; highSet[abs(u)] = 1; });
+    (policy.low || []).forEach(function (u) { lowSet[u] = 1; lowSet[abs(u)] = 1; });
+  })();
+  function audioClass(url) {
+    var s = String(url || '').split('?')[0];
+    if (highSet[s] || /\/gameSkill\/native\//.test(s) || /battleStart|gameSucc|gameFail|bgm/i.test(s)) return 'high';
+    if (lowSet[s] || /\/gameSoldier\/native\//.test(s)) return 'low';
+    return 'normal';
+  }
+  // 活跃音源登记表：只记录当前正在发声的 AudioBufferSourceNode，不排队等待
+  var activeVoices = [];
+  var sceneGen = 0;
+  var suppressLowUntil = 0;
+  var policyStats = {
+    started: 0, blocked: 0, evicted: 0, sceneStops: 0,
+    active: 0, byClass: { high: 0, normal: 0, low: 0 }
+  };
+  try {
+    Object.defineProperty(WIN, '__LC_AUDIO_POLICY_STATUS__', {
+      get: function () {
+        var c = { high: 0, normal: 0, low: 0 };
+        for (var i = 0; i < activeVoices.length; i++) {
+          if (activeVoices[i].alive) c[activeVoices[i].cls]++;
+        }
+        policyStats.active = c.high + c.normal + c.low;
+        policyStats.byClass = c;
+        return policyStats;
+      }, configurable: true
+    });
+  } catch (e) { WIN.__LC_AUDIO_POLICY_STATUS__ = policyStats; }
+  function unregisterVoice(ctx) {
+    for (var i = 0; i < activeVoices.length; i++) {
+      if (activeVoices[i].ctx === ctx) activeVoices[i].alive = false;
+    }
+  }
+  function evictOldest(cls) {
+    for (var i = 0; i < activeVoices.length; i++) {
+      var v = activeVoices[i];
+      if (v.alive && v.cls === cls) {
+        v.alive = false;
+        try { v.stop(); } catch (e) {}
+        policyStats.evicted++;
+        return true;
+      }
+    }
+    return false;
+  }
+  function voiceCounts() {
+    var c = { high: 0, normal: 0, low: 0 };
+    for (var i = 0; i < activeVoices.length; i++) {
+      if (activeVoices[i].alive) c[activeVoices[i].cls]++;
+    }
+    return c;
+  }
+  // 准入判定：high 直接起播且绝不淘汰 high；low/normal 达上限直接丢弃（不排队），
+  // 仅在总活跃触顶时按 low → normal 顺序淘汰最旧的一条，避免新音频完全顶掉旧音频。
+  function canStart(cls) {
+    if (cls === 'low' && Date.now() < suppressLowUntil) { policyStats.blocked++; return false; }
+    var c = voiceCounts(), total = c.high + c.normal + c.low;
+    if (cls === 'high') {
+      while (total >= LIMITS.total) {
+        if (evictOldest('low')) { c = voiceCounts(); total = c.high + c.normal + c.low; continue; }
+        if (evictOldest('normal')) { c = voiceCounts(); total = c.high + c.normal + c.low; continue; }
+        break;
+      }
+      return true;
+    }
+    if (cls === 'normal' && c.normal >= LIMITS.normal) { policyStats.blocked++; return false; }
+    if (cls === 'low' && c.low >= LIMITS.low) { policyStats.blocked++; return false; }
+    if (total >= LIMITS.total) {
+      if (!evictOldest('low') && !(cls === 'normal' && evictOldest('normal'))) {
+        policyStats.blocked++;
+        return false;
+      }
+    }
+    return true;
+  }
+  function registerVoice(ctx, cls, url, stop) {
+    activeVoices.push({ ctx: ctx, cls: cls, url: url, stop: stop, startedAt: Date.now(), alive: true });
+    policyStats.started++;
+  }
   var AudioCtor = WIN.AudioContext || WIN.webkitAudioContext;
   var actx = null;
   var gestureUnlocked = false;
@@ -141,8 +241,10 @@
   }
 
   function stopAllAudio() {
-    for (var i = 0; i < audioContexts.length; i++) {
-      try { audioContexts[i].stop(); } catch (e) {}
+    for (var i = 0; i < activeVoices.length; i++) activeVoices[i].alive = false;
+    activeVoices.length = 0;
+    for (var k = 0; k < audioContexts.length; k++) {
+      try { audioContexts[k].stop(); } catch (e) {}
     }
     try {
       // 仅暂停原生 <audio>，不清空 src，避免破坏已加载资源
@@ -152,6 +254,48 @@
       }
     } catch (e) {}
   }
+  // 切换画面（主页↔战斗↔暂停↔结算）时立即结束所有音源与待播回调，
+  // 不清解码缓存，新画面自行触发的音频（含开场/结束/BGM）仍可立即播放。
+  function endAudioOnSceneChange() {
+    sceneGen++;
+    suppressLowUntil = Date.now() + LIMITS.sceneSuppressLowMs;
+    stopAllAudio();
+    policyStats.sceneStops++;
+  }
+  WIN.__LC_END_AUDIO_ON_SCENE_CHANGE__ = endAudioOnSceneChange;
+  // 轻量画面切换巡检：只比对场景引用与画面级 UI 容器的 active 状态，不做全场景Sprite扫描，
+  // 避免战斗结束瞬间停音滞后（原 1s 巡检会漏掉首秒残留音效）。
+  (function () {
+    var WATCH = ['homeUI', 'gamePauseUI', 'gameResultUI', 'battleUI', 'gameUI'];
+    var lastScene = null, lastKey = '', inited = false;
+    function signal() {
+      var cc = WIN.cc || (WIN.GameGlobal && WIN.GameGlobal.cc);
+      if (!cc || !cc.director || !cc.director.getScene) return null;
+      var sc = cc.director.getScene();
+      if (!sc) return null;
+      var found = {};
+      function walk(n, d) {
+        if (!n || d > 8) return;
+        if (WATCH.indexOf(n.name) >= 0) found[n.name] = !!n.activeInHierarchy;
+        var ch = n.children;
+        if (ch) for (var i = 0; i < ch.length; i++) walk(ch[i], d + 1);
+      }
+      walk(sc, 0);
+      var keys = Object.keys(found).sort(), arr = [];
+      for (var j = 0; j < keys.length; j++) arr.push(keys[j] + ':' + (found[keys[j]] ? 1 : 0));
+      return { scene: sc, key: arr.join(',') };
+    }
+    setInterval(function () {
+      var s = signal();
+      if (!s) return;
+      if (!inited) { inited = true; lastScene = s.scene; lastKey = s.key; return; }
+      if (s.scene !== lastScene || s.key !== lastKey) {
+        lastScene = s.scene;
+        lastKey = s.key;
+        endAudioOnSceneChange();
+      }
+    }, 200);
+  })();
   // 释放全部解码缓存与音频上下文：仅在回到目录页 / 切换游戏 / 页面卸载时调用
   function releaseAllAudio() {
     stopAllAudio();
@@ -208,6 +352,7 @@
       return state.loop && state.duration ? t % state.duration : t;
     }
     function stopSource() {
+      unregisterVoice(ctx);
       if (state.source) {
         try { state.source.onended = null; state.source.stop(0); } catch (e) {}
         try { state.source.disconnect(); } catch (e) {}
@@ -218,9 +363,11 @@
         state.gain = null;
       }
     }
-    function startBuffer(buf, t) {
+    function startBuffer(buf, t, url) {
       var c = audioCtx();
       if (!c || !buf) return false;
+      var cls = audioClass(url || state.url);
+      if (!canStart(cls)) { stopSource(); state.playing = false; state.paused = true; return false; }
       stopSource();
       try {
         var srcNode = c.createBufferSource();
@@ -235,13 +382,20 @@
         state.source = srcNode;
         state.gain = gainNode;
         state.buffer = buf;
+        state.url = url || state.url || '';
         state.duration = buf.duration || 0;
         state.offset = pos;
         state.startedAt = c.currentTime;
         state.playing = true;
         state.paused = false;
+        registerVoice(ctx, cls, state.url, function () {
+          stopSource();
+          state.playing = false;
+          state.paused = true;
+        });
         srcNode.onended = function () {
           if (state.source !== srcNode || state.loop) return;
+          unregisterVoice(ctx);
           state.playing = false;
           state.paused = true;
           state.offset = 0;
@@ -253,8 +407,9 @@
       } catch (e) { return false; }
     }
 
-    // 回退 <audio>：保留 src，避免重复 load
+    // 回退 <audio>：保留 src，避免重复 load；同样受限流策略约束
     function fallbackPlay(url) {
+      if (!canStart(audioClass(url))) return;
       if (!fallback) {
         fallback = nativeCreateElement.call(DOC, 'audio');
         fallback.preload = 'auto';
@@ -283,23 +438,22 @@
       play: function () {
         var url = resolveAudioSrc(ctx.src);
         state.gen++;
-        var gen = state.gen;
+        var gen = state.gen, sg = sceneGen;
         if (!url) return;
         var t = state.offset || 0;
         // 预解码缓存命中时同步起播，零延迟（连 Promise 微任务都不经过）
         var hit = readyBuffers[url];
         if (hit) {
-          if (!startBuffer(hit, t)) { state.playing = false; fallbackPlay(url); }
+          if (!startBuffer(hit, t, url)) { state.playing = false; state.paused = true; }
         } else if (bufferCache[url]) {
           bufferCache[url].then(function (buf) {
-            if (gen !== state.gen || !buf) return;
-            if (!startBuffer(buf, t)) { state.playing = false; fallbackPlay(url); }
+            if (gen !== state.gen || sg !== sceneGen || !buf) return;
+            if (!startBuffer(buf, t, url)) { state.playing = false; state.paused = true; }
           });
         } else if (audioCtx()) {
           getBuffer(url).then(function (buf) {
-            if (gen !== state.gen) return;
-            if (buf) startBuffer(buf, t);
-            else { state.playing = false; fallbackPlay(url); }
+            if (gen !== state.gen || sg !== sceneGen) return;
+            if (buf) startBuffer(buf, t, url);
           });
         } else {
           fallbackPlay(url);
