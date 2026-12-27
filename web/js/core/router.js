@@ -8,7 +8,15 @@ const VIEWS = new Set(['home', 'history', 'game']); // 'chat' 已停用
 export function unloadGame() {
   // 销毁 iframe 节点而非置空 src，避免同源 iframe 导航污染浏览器返回历史
   const frame = $('#game-frame');
-  if (frame) frame.remove();
+  if (frame) {
+    // 退出游戏回到目录页前同步释放 iframe 内预解码音频缓存（postMessage 仅兜底）
+    try {
+      const w = frame.contentWindow;
+      if (w && w.__LC_RELEASE_ALL_AUDIO__) w.__LC_RELEASE_ALL_AUDIO__();
+      else if (w) w.postMessage({ type: 'portal:release-audio' }, location.origin);
+    } catch (e) {}
+    frame.remove();
+  }
   document.body.classList.remove('game-active');
   if (screen.orientation && screen.orientation.unlock) {
     const p = screen.orientation.unlock();

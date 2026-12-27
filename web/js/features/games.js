@@ -166,6 +166,12 @@ export function openGame(game) {
     $('#game-container').appendChild(frame);
   }
   if (frame) {
+    // 切换游戏前同步释放旧 iframe 的预解码音频缓存，再替换 src（postMessage 仅兜底）
+    try {
+      const w = frame.contentWindow;
+      if (w && w.__LC_RELEASE_ALL_AUDIO__) w.__LC_RELEASE_ALL_AUDIO__();
+      else if (w && frame.src) w.postMessage({ type: 'portal:release-audio' }, location.origin);
+    } catch (e) {}
     const landscape = String(game.orientation || '0') === '1';
     // 游戏态由 body.game-active 控制全屏铺满；不再用 420px / 减底栏高度限制 iframe
     frame.style.maxWidth = '100%';
