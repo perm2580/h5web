@@ -604,4 +604,137 @@
     }
     restoreRect();
   };
+
+  // 4) 「载入中」转圈残留修复 + 主页离线无用模块隐藏：
+  //    原游戏 showDialog(LOADING) 与 loadPrefab 并发未配对，且 _handleDialog 命中已有节点时
+  //    用节点名而非完整弹窗名写入 _dialogDict，导致 hideDialog(LOADING) 找不到节点；
+  //    过关反复 unloadAssets / 回主页并发弹窗放大竞态，表现为「一直载入中」。
+  //    这里在 rd.UI 就绪后一次性收敛：剔除排名/广播类弹窗（保留幸运商店）、补齐字典键、加 5s 兜底清理，
+  //    并隐藏主页离线无用的排名/微信入口。
+  (function () {
+    var LOADING = 'loading:prefabs/loadingUI';
+    var MAX_LOADING_MS = 5000;
+    var patched = false, shownAt = 0;
+    var HIDE_HOME = ['rankRoot', 'arenaRankingBtn', 'rankingBtn', 'gameClubBtn', 'inviteBtn', 'linkageBtn'];
+    function findChild(n, name, depth) {
+      if (!n || depth > 12) return null;
+      if (n.name === name) return n;
+      var ch = n.children;
+      if (ch) for (var i = 0; i < ch.length; i++) {
+        var r = findChild(ch[i], name, depth + 1);
+        if (r) return r;
+      }
+      return null;
+    }
+    function forceClean(U) {
+      var d = U._dialogDict;
+      if (!d) return;
+      var node = d.get(LOADING) || d.get('loadingUI');
+      if (node && node.parent) {
+        try {
+          var s = U._getDialogScript && U._getDialogScript(node);
+          if (s && s.hide) s.hide();
+        } catch (e) {}
+        try { node.removeFromParent(); } catch (e) {}
+      }
+      d.delete(LOADING);
+      d.delete('loadingUI');
+      try { U._checkDialogSet && U._checkDialogSet.delete(LOADING); } catch (e) {}
+      try {
+        var k = U.showList && U.showList.indexOf(LOADING);
+        if (k >= 0) U.showList.splice(k, 1);
+      } catch (e) {}
+      shownAt = 0;
+    }
+    function install() {
+      var rd = WIN.rd;
+      if (patched || !rd || !rd.UI || !rd.UI._dialogDict) return;
+      var U = rd.UI;
+      patched = true;
+      var oHandle = U._handleDialog;
+      if (typeof oHandle === 'function') {
+        U._handleDialog = function (node, fullName) {
+          var r = oHandle.apply(this, arguments);
+          try {
+            if (fullName && node && node.name && fullName !== node.name) {
+              if (node.name === 'loadingUI') node.__lcMountedAt = Date.now();
+              this._dialogDict.set(fullName, node);
+            }
+          } catch (e) {}
+          return r;
+        };
+      }
+      var oShow = U.showDialog;
+      if (typeof oShow === 'function') {
+        U.showDialog = function (name) {
+          if (name === LOADING) shownAt = Date.now();
+          return oShow.apply(this, arguments);
+        };
+      }
+      var oHide = U.hideDialog;
+      if (typeof oHide === 'function') {
+        U.hideDialog = function (name) {
+          if (name === LOADING) shownAt = 0;
+          return oHide.apply(this, arguments);
+        };
+      }
+      var oClear = U.clearDialog;
+      if (typeof oClear === 'function') {
+        U.clearDialog = function () {
+          shownAt = 0;
+          return oClear.apply(this, arguments);
+        };
+      }
+      setInterval(function () {
+        try {
+          // popDialogUIMgr 在 initLocalData 阶段才实例化，需持续检测：
+          // 仅剔除离线无意义的排名/广播类弹窗，保留幸运商店（本地商品数据、可关闭）
+          var P = U.popDialogUIMgr;
+          if (P && !P.__lcFiltered) {
+            P.__lcFiltered = true;
+            try {
+              if (P.uiPopList) {
+                Object.keys(P.uiPopList).forEach(function (k) {
+                  P.uiPopList[k] = (P.uiPopList[k] || []).filter(function (n) {
+                    return !/rank|unlock/i.test(String(n));
+                  });
+                });
+              }
+              if (P.uiPopCount && P.uiPopList) {
+                Object.keys(P.uiPopCount).forEach(function (k) {
+                  P.uiPopCount[k] = P.uiPopList[k] ? P.uiPopList[k].length : 0;
+                });
+              }
+            } catch (e) {}
+          }
+          var d = U._dialogDict;
+          var node = d && (d.get(LOADING) || d.get('loadingUI'));
+          if (node && node.parent) {
+            var t = node.__lcMountedAt || shownAt || Date.now();
+            if (Date.now() - t > MAX_LOADING_MS) forceClean(U);
+          } else {
+            if (d && d.has('loadingUI')) d.delete('loadingUI');
+            shownAt = 0;
+          }
+          var sc = WIN.cc && WIN.cc.director && WIN.cc.director.getScene();
+          if (!sc) return;
+          var stack = [sc], depth = 0;
+          while (stack.length && depth++ < 400) {
+            var n = stack.pop();
+            if (!n) continue;
+            if (n.name === 'homeUI' && n.activeInHierarchy) {
+              for (var i = 0; i < HIDE_HOME.length; i++) {
+                var target = findChild(n, HIDE_HOME[i], 0);
+                if (target && target.active) target.active = false;
+              }
+              break;
+            }
+            var ch = n.children;
+            if (ch) for (var j = 0; j < ch.length; j++) stack.push(ch[j]);
+          }
+        } catch (e) {}
+      }, 250);
+    }
+    setInterval(install, 200);
+  })();
 })();
