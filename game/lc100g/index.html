@@ -341,12 +341,19 @@
 
     var boot = document.getElementById('boot');
     var tip = document.getElementById('tip');
+    // 离线排行榜提交必然失败，静默该特定异步异常，避免每关结算污染错误日志
+    function isOfflineRankError(e) {
+      var msg = String((e && (e.message || (e.reason && e.reason.message))) || (e && e.reason) || '');
+      return msg.indexOf('提交排行榜数据失败') >= 0;
+    }
     window.addEventListener('error', function (e) {
+      if (isOfflineRankError(e)) { e.preventDefault && e.preventDefault(); return; }
       if (boot.classList.contains('hidden')) return;
       boot.classList.add('error');
       tip.textContent = '启动失败：' + (e.message || '未知错误') + (e.filename ? '\n' + e.filename + ':' + e.lineno : '');
     });
     window.addEventListener('unhandledrejection', function (e) {
+      if (isOfflineRankError(e)) { e.preventDefault && e.preventDefault(); return; }
       if (boot.classList.contains('hidden')) return;
       boot.classList.add('error');
       tip.textContent = '启动失败：' + (e.reason && e.reason.message ? e.reason.message : String(e.reason));
