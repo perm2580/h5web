@@ -105,7 +105,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 
 ```
 /
-├── index.html  首页文件（nginx root /，用户访问时展示的前端首页）
+├── index.html  首页文件（nginx root /，用户访问时展示的首页）
 ├── /web/       网页组件文件（css/、js/）
 ├── /game/      游戏本体目录（alias 暴露，同源）
 │   └── <id>/   游戏 01…99 目录
@@ -411,7 +411,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.014
+    image: temp2580/wgame:1.015
     network_mode: bridge
     logging:
       options:
@@ -433,7 +433,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.014`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.015`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
@@ -459,7 +459,7 @@ services:
 2. **明文密码**：仅自用，严禁公网；compose 端口绑本机/内网，不做公网映射。
 3. **示例游戏**：从参考源分支 `diy1` 整目录下载，保持内部相对引用；写死绝对路径需改相对路径；preview 图同目录；其余游戏不拷入。
 4. **数据持久化**：挂载 `./data` 需读写权限；原子写 + atexit/signal 兜底，重启不丢。
-5. **不推送**：本阶段不执行 `git push`、不构建上传镜像。目标仓库待指定。
+5. **不推送**：本阶段不执行 `git push`、不构建上传镜像。目标仓库待指定；本阶段不推送。
 6. **无凭据**：本规格与产出代码不含任何 token、key、密码；鉴权由执行环境提供。
 
 ---
