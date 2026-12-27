@@ -172,8 +172,9 @@
     // 返回门户首页：同源 postMessage 通知门户退出游戏并销毁 iframe（勿用 location.href='/'，那只会改 iframe 自身）
     function backHome() {
       try { window.__LC_BACK_CALLS__ = (window.__LC_BACK_CALLS__ || 0) + 1; } catch (e) {}
-      // 离开游戏前强制停掉所有音频，避免战斗音效在门户主页继续播放
-      try { window.__LC_STOP_ALL_AUDIO__ && window.__LC_STOP_ALL_AUDIO__(); } catch (e) {}
+      // 离开游戏前强制停掉所有音频并释放预解码缓存，避免战斗音效在门户主页继续播放、占用内存
+      try { window.__LC_RELEASE_ALL_AUDIO__ && window.__LC_RELEASE_ALL_AUDIO__(); }
+      catch (e) { try { window.__LC_STOP_ALL_AUDIO__ && window.__LC_STOP_ALL_AUDIO__(); } catch (e2) {} }
       // 引擎会改写 window / location / postMessage，因此优先用 __LCN__ 里提前抓好的原生父窗口引用
       var N = window.__LCN__;
       try {
@@ -357,12 +358,14 @@
             ? '\n\n缺少 Cocos Creator 3.8.6 引擎插件文件（cocos/ 目录），请补充后重试。'
             : '');
         clearInterval(hideTimer);
-      } else if (window.__LC100G_READY__) {
+      } else if (window.__LC100G_READY__ && window.__LC_AUDIO_PRELOAD_DONE__) {
         boot.classList.add('hidden');
         clearInterval(hideTimer);
       }
     }, 200);
     setTimeout(function () {
+      // 音频预加载带单文件超时兜底，最迟 20s 放行启动遮罩，避免卡住加载界面
+      window.__LC_AUDIO_PRELOAD_DONE__ = true;
       if (!boot.classList.contains('hidden') && !boot.classList.contains('error')) {
         boot.classList.add('error');
         tip.textContent = '引擎加载超时，请返回首页选择其他游戏或稍后重试。';
@@ -370,12 +373,29 @@
     }, 20000);
   </script>
   <script src="wx-runtime.js"></script>
+  <script src="audio-manifest.js"></script>
   <script src="lc-runtime-fix.js"></script>
   <script src="game.js"></script>
   <script>
   (function () {
     // game.js 已覆写 canvas.getBoundingClientRect 并二次放大画布；恢复真实 rect 与 2x 像素比
     try { window.__LC_APPLY_PERF__ && window.__LC_APPLY_PERF__(); } catch (e) {}
+    // 加载界面期间把全部本地音频一次性预解码，之后所有音效命中缓存同步起播；
+    // 回到目录页或切换游戏时由 __LC_RELEASE_ALL_AUDIO__ 释放
+    try {
+      var tipEl = (window.__LCN__ && window.__LCN__.getById && window.__LCN__.getById('tip')) || tip;
+      if (window.__LC_PRELOAD_ALL_AUDIO__) {
+        window.__LC_PRELOAD_ALL_AUDIO__(window.__LC_AUDIO_MANIFEST__, function (done, total, failed) {
+          try {
+            if (tipEl) tipEl.textContent = '正在加载音效资源… ' + done + '/' + total + (failed ? '（跳过 ' + failed + '）' : '');
+          } catch (e) {}
+        }).then(function () {
+          try { if (tipEl) tipEl.textContent = '正在启动本地游戏引擎…'; } catch (e) {}
+        });
+      } else {
+        window.__LC_AUDIO_PRELOAD_DONE__ = true;
+      }
+    } catch (e) { window.__LC_AUDIO_PRELOAD_DONE__ = true; }
     var g = window.__LC_OFFLINE_GUARD__;
     if (!g) return;
     g();
