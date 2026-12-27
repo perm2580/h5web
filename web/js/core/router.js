@@ -18,6 +18,16 @@ export function unloadGame() {
     frame.remove();
   }
   document.body.classList.remove('game-active');
+  document.body.classList.remove('is-fullscreen');
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) {
+        const p = ex.call(document);
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    }
+  } catch (e) {}
   if (screen.orientation && screen.orientation.unlock) {
     const p = screen.orientation.unlock();
     if (p && typeof p.catch === 'function') p.catch(() => {});
