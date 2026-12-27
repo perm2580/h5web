@@ -312,7 +312,10 @@
           var isHome = !!(homeUI && homeUI.activeInHierarchy);
           var isPause = !!(pauseUI && pauseUI.activeInHierarchy);
           if ((isHome && !prevHome) || (isPause && !prevPause)) {
-            try { window.__LC_STOP_ALL_AUDIO__ && window.__LC_STOP_ALL_AUDIO__(); } catch (e) {}
+            try {
+              if (window.__LC_END_AUDIO_ON_SCENE_CHANGE__) window.__LC_END_AUDIO_ON_SCENE_CHANGE__();
+              else if (window.__LC_STOP_ALL_AUDIO__) window.__LC_STOP_ALL_AUDIO__();
+            } catch (e) {}
           }
           prevHome = isHome;
           prevPause = isPause;
