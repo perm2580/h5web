@@ -336,6 +336,7 @@
 
   function createAudio() {
     var fallback = null; // 仅在 Web Audio 不可用或解码失败时创建 <audio>
+    var bornScene = sceneGen;
     var state = {
       src: '', autoplay: false, loop: false, volume: 1, duration: 0, paused: true,
       buffer: null, source: null, gain: null, startedAt: 0, offset: 0, gen: 0,
@@ -433,9 +434,19 @@
       }
     }
 
+    // Cocos AudioPlayer.loadNative 的契约是「先 onCanplay，再设置 src，等 canplay 后才算加载完成」，
+    // 否则每次播放都要等 8s 保护超时（结算音频因此滞后到战斗退出后才响）。
+    // 这里在 src 赋值且缓存命中时同步 fire('canplay')，让 loadNative/loadOneShotAudio 立即 resolve。
+    var srcUrl = '';
     var ctx = {
-      src: '', autoplay: false, loop: false, volume: 1, duration: 0, paused: true,
+      src: '', autoplay: false, loop: false, volume: 1, paused: true,
       play: function () {
+        // 场景切换前创建的短音效上下文，其异步回调若在切画面后才兑现，一律不再起播
+        if (bornScene !== sceneGen && !state.loop) {
+          state.playing = false;
+          state.paused = true;
+          return;
+        }
         var url = resolveAudioSrc(ctx.src);
         state.gen++;
         var gen = state.gen, sg = sceneGen;
@@ -515,6 +526,40 @@
     Object.defineProperty(ctx, 'currentTime', {
       get: function () { return (fallback && !state.playing) ? (fallback.currentTime || 0) : nowTime(); },
       set: function (t) { ctx.seek(t); },
+      configurable: true
+    });
+    Object.defineProperty(ctx, 'duration', {
+      get: function () { return state.duration || (fallback && fallback.duration) || 0; },
+      configurable: true
+    });
+    Object.defineProperty(ctx, 'loop', {
+      get: function () { return state.loop; },
+      set: function (v) {
+        state.loop = !!v;
+        if (fallback) fallback.loop = state.loop;
+        if (state.source) state.source.loop = state.loop;
+      },
+      configurable: true
+    });
+    Object.defineProperty(ctx, 'src', {
+      get: function () { return srcUrl; },
+      set: function (v) {
+        srcUrl = String(v || '');
+        var url = resolveAudioSrc(srcUrl);
+        if (!url) return;
+        var hit = readyBuffers[url];
+        if (hit) {
+          state.duration = hit.duration || 0;
+          fire('canplay');
+          return;
+        }
+        var p = bufferCache[url] || getBuffer(url);
+        p.then(function (buf) {
+          if (srcUrl !== String(v || '') || !buf) return;
+          state.duration = buf.duration || 0;
+          fire('canplay');
+        });
+      },
       configurable: true
     });
     audioContexts.push(ctx);
