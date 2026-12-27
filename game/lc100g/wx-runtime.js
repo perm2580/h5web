@@ -685,13 +685,18 @@
     var doc = (LCN && LCN.doc) || document;
     var de = (LCN && LCN.de) || doc.documentElement;
     var mk = (LCN && LCN.create) || function (tag) { return doc.createElement(tag); };
+    // game.js 会把 document.documentElement 换成模拟对象，必须用启动时保存的原生 LCN.de 挂载，
+    // 否则广告层不会进入真实 DOM，跳过/放弃按钮也就点不到。
     var append = (LCN && LCN.appendToDe) || function (el) { de.appendChild(el); };
     var bind = (LCN && LCN.on) || EventTarget.prototype.addEventListener;
 
     var adPlaying = false;
+    var activeWrap = null;
 
-    // 全屏模拟广告层：默认 3 秒自动看完并回调 isEnded=true，也可点“跳过”提前结束（不发奖励）
+    // 全屏模拟广告层：默认 2 秒自动看完并回调 isEnded=true，也可点“跳过/放弃”提前结束（不发奖励）
     function playOverlay(onFinish) {
+      // 若上次广告层意外被外部移除导致状态残留，自愈后允许再次播放
+      if (adPlaying && (!activeWrap || !activeWrap.parentNode)) { adPlaying = false; activeWrap = null; }
       if (adPlaying) { onFinish(true); return; }
       adPlaying = true;
       var wrap = mk('div');
@@ -704,28 +709,30 @@
       t1.textContent = '模拟激励视频播放中';
       t1.style.cssText = 'font-size:16px;font-weight:700;letter-spacing:1px;';
       var cnt = mk('div');
-      cnt.textContent = '3';
+      cnt.textContent = '2';
       cnt.style.cssText = 'font-size:40px;font-weight:800;color:#00c8ff;line-height:1.2;';
       var t2 = mk('div');
       t2.textContent = '播放结束后自动发放奖励';
       t2.style.cssText = 'font-size:12px;color:#9fb3cc;';
       var skip = mk('div');
-      skip.textContent = '跳过（不发奖励）';
-      skip.style.cssText = 'margin-top:8px;padding:8px 18px;border:1px solid rgba(255,255,255,.3);' +
-        'border-radius:999px;font-size:12px;color:#cfe2f5;cursor:pointer;';
+      skip.textContent = '跳过（放弃奖励）';
+      skip.style.cssText = 'margin-top:8px;padding:10px 22px;border:1px solid rgba(255,255,255,.45);' +
+        'border-radius:999px;font-size:13px;color:#e8f4ff;cursor:pointer;pointer-events:auto;';
       wrap.appendChild(t1);
       wrap.appendChild(cnt);
       wrap.appendChild(t2);
       wrap.appendChild(skip);
       append(wrap);
+      activeWrap = wrap;
 
-      var left = 3;
+      var left = 2;
       var done = false;
       function finish(isEnded) {
         if (done) return;
         done = true;
         try { clearInterval(timer); } catch (e) {}
         adPlaying = false;
+        activeWrap = null;
         if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
         onFinish(isEnded);
       }
@@ -735,11 +742,21 @@
         if (left <= 0) finish(true);
       }, 1000);
 
-      bind.call(skip, 'click', function (e) {
+      // 触屏上 wrap 的 touchstart preventDefault 会抑制 click 合成，
+      // 因此对跳过按钮同时绑定 touchend 与 click，并阻止冒泡到 wrap 的拦截。
+      function onSkip(e) {
         if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
         finish(false);
+      }
+      bind.call(skip, 'touchstart', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
       });
-      bind.call(wrap, 'touchstart', function (e) { if (e && e.preventDefault) e.preventDefault(); });
+      bind.call(skip, 'touchend', onSkip);
+      bind.call(skip, 'click', onSkip);
+      bind.call(wrap, 'touchstart', function (e) {
+        if (e && e.target !== skip && e.preventDefault) e.preventDefault();
+      });
     }
 
     function createAdMock(cfg) {
