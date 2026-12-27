@@ -613,9 +613,13 @@
   //    并隐藏主页离线无用的排名/微信入口。
   (function () {
     var LOADING = 'loading:prefabs/loadingUI';
+    var SETTING = 'homeActivity:prefab/setUI';
     var MAX_LOADING_MS = 5000;
     var patched = false, shownAt = 0;
     var HIDE_HOME = ['rankRoot', 'arenaRankingBtn', 'rankingBtn', 'gameClubBtn', 'inviteBtn', 'linkageBtn'];
+    function log(level, tag, detail, ctx) {
+      try { if (WIN.__LC_LOG__) WIN.__LC_LOG__(level, tag, detail, !!ctx); } catch (e) {}
+    }
     function findChild(n, name, depth) {
       if (!n || depth > 12) return null;
       if (n.name === name) return n;
@@ -645,6 +649,24 @@
         if (k >= 0) U.showList.splice(k, 1);
       } catch (e) {}
       shownAt = 0;
+      log('WARN', 'loadingUI', '超时强制清理载入中转圈');
+    }
+    // 主页齿轮「设置」按钮：原 setUI 位于缺失的 homeActivity 分包，点击后无任何反应，
+    // 这里接管其 clickEvents 并直接打开原生设置面板（含日志开关与下载）。
+    function hookSetBtn(home) {
+      var btn = findChild(home, 'setBtn', 0);
+      if (!btn || btn.__lcSettingsHooked) return;
+      btn.__lcSettingsHooked = true;
+      try {
+        var comp = btn.getComponent('cc.Button');
+        if (comp) comp.clickEvents = [];
+      } catch (e) {}
+      try {
+        btn.on('touch-end', function () {
+          try { WIN.__LC_OPEN_SETTINGS__ && WIN.__LC_OPEN_SETTINGS__(); } catch (e) {}
+        }, btn);
+      } catch (e) {}
+      log('INFO', 'settings', '已接管主页设置按钮');
     }
     function install() {
       var rd = WIN.rd;
@@ -667,14 +689,22 @@
       var oShow = U.showDialog;
       if (typeof oShow === 'function') {
         U.showDialog = function (name) {
-          if (name === LOADING) shownAt = Date.now();
+          // 兜底：任何路径请求缺失的 setUI 都改为打开本地设置面板，避免点设置卡「载入中」
+          if (name === SETTING) {
+            log('INFO', 'settings', '拦截缺失的 setUI 弹窗，打开本地设置面板');
+            try { WIN.__LC_OPEN_SETTINGS__ && WIN.__LC_OPEN_SETTINGS__(); } catch (e) {}
+            return Promise.resolve(null);
+          }
+          if (name === LOADING) { shownAt = Date.now(); log('INFO', 'loadingUI', 'showDialog(LOADING)'); }
+          else log('DEBUG', 'UI.show', String(name));
           return oShow.apply(this, arguments);
         };
       }
       var oHide = U.hideDialog;
       if (typeof oHide === 'function') {
         U.hideDialog = function (name) {
-          if (name === LOADING) shownAt = 0;
+          if (name === LOADING) { shownAt = 0; log('INFO', 'loadingUI', 'hideDialog(LOADING)'); }
+          else log('DEBUG', 'UI.hide', String(name));
           return oHide.apply(this, arguments);
         };
       }
@@ -682,8 +712,38 @@
       if (typeof oClear === 'function') {
         U.clearDialog = function () {
           shownAt = 0;
+          log('DEBUG', 'UI.clear', 'clearDialog');
           return oClear.apply(this, arguments);
         };
+      }
+      // 全链路追踪：仅日志开启时写入，关闭时 __LC_LOG__ 直接返回，几乎零开销
+      function trace(obj, key, tag) {
+        if (!obj || typeof obj[key] !== 'function') return;
+        var o = obj[key];
+        obj[key] = function () {
+          var a0 = arguments[0];
+          var label = String(a0 == null ? '' : a0);
+          log('DEBUG', tag, label);
+          var r;
+          try { r = o.apply(this, arguments); }
+          catch (e) { log('ERROR', tag + '.THROW', label + ' ' + String(e)); throw e; }
+          if (r && typeof r.then === 'function') {
+            return r.then(function (v) { log('DEBUG', tag + '.OK', label); return v; },
+                          function (e) { log('ERROR', tag + '.ERR', label + ' ' + String(e)); throw e; });
+          }
+          return r;
+        };
+      }
+      if (rd.Asset) trace(rd.Asset, 'loadPrefab', 'Asset.loadPrefab');
+      if (rd.Bundle) { trace(rd.Bundle, 'loadBundle', 'Bundle.load'); trace(rd.Bundle, 'removeBundle', 'Bundle.remove'); }
+      if (WIN.gg && WIN.gg.Game) {
+        trace(WIN.gg.Game, 'createScene', 'Game.createScene');
+        trace(WIN.gg.Game, 'unloadAssets', 'Game.unloadAssets');
+      }
+      if (WIN.gg && WIN.gg.App && WIN.gg.App.GameMatchMgr) {
+        trace(WIN.gg.App.GameMatchMgr, 'fadeIn', 'Match.fadeIn');
+        trace(WIN.gg.App.GameMatchMgr, 'fadeOut', 'Match.fadeOut');
+        trace(WIN.gg.App.GameMatchMgr, '_createFadeMask', 'Match._createFadeMask');
       }
       setInterval(function () {
         try {
@@ -705,6 +765,7 @@
                   P.uiPopCount[k] = P.uiPopList[k] ? P.uiPopList[k].length : 0;
                 });
               }
+              log('INFO', 'dialogQueue', '已剔除离线排名/广播弹窗队列，保留幸运商店');
             } catch (e) {}
           }
           var d = U._dialogDict;
@@ -723,6 +784,7 @@
             var n = stack.pop();
             if (!n) continue;
             if (n.name === 'homeUI' && n.activeInHierarchy) {
+              hookSetBtn(n);
               for (var i = 0; i < HIDE_HOME.length; i++) {
                 var target = findChild(n, HIDE_HOME[i], 0);
                 if (target && target.active) target.active = false;
