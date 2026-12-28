@@ -162,15 +162,20 @@
       </div>
 
       <div class="acct-section" id="sec-categories">
-        <div class="placeholder-card" id="categories-placeholder">
-          <b>分类管理即将开放</b>
-          <p class="acct-hint">分类创建 / 修改 / 删除与游戏归属调整的接口已预留，当前暂未启用。</p>
-          <div class="save-toolbar">
-            <button type="button" data-cat-action="create">新建分类</button>
-            <button type="button" data-cat-action="update">修改分类</button>
-            <button type="button" data-cat-action="delete">删除分类</button>
-            <button type="button" data-cat-action="assign">游戏归属</button>
-          </div>
+        <p class="acct-hint">🗂 仅管理员可管理分类；首页按分类名称分组显示游戏。</p>
+        <div class="cat-form">
+          <input id="cat-new-name" type="text" placeholder="新分类名称" maxlength="24">
+          <input id="cat-new-sort" type="number" placeholder="排序" value="0">
+          <button id="cat-create" type="button">新建分类</button>
+        </div>
+        <div class="bk-list" id="cat-list"></div>
+        <p class="acct-hint" style="margin-top:12px">游戏归属分类 / 排序 / 名称</p>
+        <div class="cat-form cat-game-form">
+          <select id="cat-game-id" aria-label="选择游戏"></select>
+          <select id="cat-target" aria-label="目标分类"></select>
+          <input id="cat-game-name" type="text" placeholder="游戏名称（可选）" maxlength="64">
+          <input id="cat-game-sort" type="number" placeholder="排序（可选）">
+          <button id="cat-assign" type="button">保存游戏</button>
         </div>
       </div>
 

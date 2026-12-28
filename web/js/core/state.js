@@ -11,6 +11,7 @@ export const state = {
   search: '',
   user: '',
   token: '',
+  isAdmin: false, // 登录时由后端按 users.txt 角色返回一次
   syncPaused: false,
   syncTimer: null,
   lastSync: 0,
@@ -33,6 +34,7 @@ export function setAuth(user, token) {
 export function clearAuth() {
   state.user = '';
   state.token = '';
+  state.isAdmin = false;
   store.removeLocal(STORAGE_KEYS.USER);
   store.removeLocal(STORAGE_KEYS.TOKEN);
 }

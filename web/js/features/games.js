@@ -281,6 +281,7 @@ export function initGames() {
   });
 
   on('game:open', openGame);
+  on('games:reload', () => loadGames()); // 管理员修改分类/归属后刷新首页
   on('center:open', () => renderGameMgr());
   on('center:section', ({ sec }) => { if (sec === 'game') renderGameMgr(); });
   on('auth:logout', () => { state.hidden = []; loadGames(); });

@@ -36,7 +36,7 @@
 | 功能-账号中心 | 存档同步、导出导入、游戏显示管理、备份回滚 | 实现 |
 | 功能-历史 | 最近游玩记录 | 实现 |
 | 功能-聊天室 | 消息收发与轮询 | 实现 |
-| 功能-分类管理 | 分类创建/删除/修改、游戏归属分类 | 预留契约与 UI 占位，不实现 |
+| 功能-分类管理 | 分类创建/删除/修改、游戏归属分类 | 实现，仅 `users.txt` 第 4 列为 `admin` 的账号可用 |
 | 游戏数据 | 仅 1 个示例游戏，其余入口不进首页 | 实现 |
 | 推送/镜像上传 | 无 | 不执行 |
 
@@ -87,7 +87,7 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 │           ├── history.js
 │           ├── chat.js
 │           ├── backup.js
-│           └── categories.js     预留
+│           └── categories.js     分类管理（仅管理员）
 ├── game/<id>/                  → 容器 /game/<id>/，游戏本体目录（01…99），仅 1 个示例游戏整目录
 ├── app/server.py               → 容器 /app/server.py
 ├── data/                       默认模板 + 本地开发数据，不打包进镜像；可映射至容器 /data
@@ -166,14 +166,14 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 | `web/js/features/history.js` | `played_history` 渲染、跳转、清空 | 实现 |
 | `web/js/features/chat.js` | `GET/POST /api/chat`、轮询、`chat_username` | 实现 |
 | `web/js/features/backup.js` | `GET /api/backups`、`POST /api/backup`、`POST /api/restore` | 实现 |
-| `web/js/features/categories.js` | `listCategories/createCategory/updateCategory/deleteCategory`；遇 501 提示「分类管理即将开放」 | 预留 |
+| `web/js/features/categories.js` | `listCategories/createCategory/updateCategory/deleteCategory/updateGame`，非管理员隐藏入口 | 实现（仅管理员） |
 
 ### 5.5 其他
 
 | 文件 | 职责 |
 |---|---|
 | `web/js/main.js` | 装配入口：constants → ui → features → router 初始路由 → 启动 pushSave 定时器 → 全局事件 |
-| `app/server.py` | 后端：账号、会话、存档、隐藏、备份、聊天、版本、games/categories 只读、501 骨架 |
+| `app/server.py` | 后端：账号/角色、会话、存档、隐藏、备份、聊天、版本、games/categories 读写与管理员鉴权 |
 | `docker/Dockerfile` | 镜像构建 |
 | `docker/nginx.conf` | 站点配置 |
 | `docker/entrypoint.sh` | 容器启动脚本 |
@@ -217,7 +217,8 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 
 ```
 /data/
-├── users.txt            明文，每行「用户名 密码 存档目录」
+├── users.txt            明文，首行标题，之后每行「用户名 密码 存档目录 角色(admin/-)」
+├── README.md            users.txt 等数据文件格式说明
 ├── sessions.json        token → username
 ├── chat.json            最近 200 条消息
 ├── games.json           游戏清单
@@ -254,12 +255,13 @@ C:/Users/User/WorkBuddy/2026-12-22-20-53-20/
 | GET | `/api/version` | — | `{ok, version}` | 实现 |
 | GET | `/api/games` | — | `{ok, games:[]}` | 实现 |
 | GET | `/api/categories` | — | `{ok, categories:[]}` | 实现 |
-| POST | `/api/categories` | `{name, sort?}` | `{ok:false, error:"not_implemented"}` 501 | 预留 |
-| PUT | `/api/categories/<id>` | `{name?, sort?}` | 501 | 预留 |
-| DELETE | `/api/categories/<id>` | — | 501 | 预留 |
-| PUT | `/api/games/<id>` | `{categoryId?, sort?, name?}` | 501 | 预留 |
+| POST | `/api/categories` | `{token, name, sort?}` | `{ok, id, categories}`；非管理员 403 | 实现（管理员） |
+| PUT | `/api/categories/<id>` | `{token, name?, sort?}` | `{ok, categories, games}`；同步游戏分组名 | 实现（管理员） |
+| DELETE | `/api/categories/<id>` | `{token}` | `{ok, categories, games}`；默认分类不可删、游戏回落默认 | 实现（管理员） |
+| PUT | `/api/games/<id>` | `{token, categoryId?, sort?, name?}` | `{ok, games}` | 实现（管理员） |
+| POST | `/api/login` | `{username, password}` | `{ok, token, username, isAdmin}` | 实现 |
 
-约束：用户名 `^[A-Za-z0-9]{1,32}$`；密码 1–128 位字母、数字、英文标点；存档上限 8MB；备份最多 5 份。
+约束：用户名 `^[A-Za-z0-9]{1,32}$`；密码 1–128 位字母、数字、英文标点；存档上限 8MB；备份最多 5 份。`users.txt` 第 4 列 `admin` 为管理员、`-` 为占位符，缺省按普通用户；登录时检查一次属性并由 `/api/login`、`/api/me` 返回 `isAdmin`，分类写接口服务端复核。
 
 ---
 
@@ -332,7 +334,7 @@ deleteCategory(id)
 
 1. `DATA_DIR` 支持环境变量覆盖，默认 `/data`。
 2. 新增 `GET /api/games`、`GET /api/categories`，读取 `/data` 下 JSON。
-3. 新增 `handle_categories(method, path, body)` 与 `handle_game_update(...)` 骨架，写操作返回 501。
+3. 实现 `handle_categories` 与 `handle_game_update` 的分类/游戏 CRUD，管理员鉴权 + 原子写盘；分类改名与归属调整同步 `games.json` 的 `category` 分组字符串。
 4. 首次启动若 `/data/games.json`、`/data/categories.json`、`/data/version` 缺失，从 `/app/defaults/` 与 `/app/version` 初始化；幂等，不覆盖已有数据。
 5. 后端不处理静态文件，只服务 `/api/`。
 
@@ -411,7 +413,7 @@ services:
   wgame:
     container_name: 81-wgame
     #container_name: wgame
-    image: temp2580/wgame:1.022
+    image: temp2580/wgame:1.023
     network_mode: bridge
     logging:
       options:
@@ -433,7 +435,7 @@ services:
 
 ### 10.6 版本号
 
-当前版本 `1.022`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
+当前版本 `1.023`。写入 `VERSION` 文件；`/api/version` 读取同一文件；镜像 `wgame` 的 tag 使用同值，由 `.github/workflows/docker-publish.yml` 构建并推送至 Docker Hub。
 
 ---
 
@@ -470,4 +472,4 @@ services:
 |---|---|---|
 | 示例游戏编号 | `01`（末日特工队） | 执行阶段 1 时确认；如需其他编号在此指定 |
 | 目标仓库 | 未指定 | 推送阶段另行指定；本阶段不推送 |
-| 分类修改方式 | 未定 | 仅预留接口，不实现 |
+| 分类修改方式 | 账号中心「分类管理」标签 | 仅管理员可见；授权在 `users.txt` 第 4 列写 `admin` |

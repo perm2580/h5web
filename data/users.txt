@@ -1,0 +1,1 @@
+# wgame users.txt | username password <save_dir> <role: admin/->

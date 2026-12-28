@@ -133,9 +133,25 @@
 .bk-row .log-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-row button.log-del { border-color: rgba(255,138,160,.5); background: rgba(255,138,160,.12); color: #ffd0da; }
 
-/* 分类管理占位浮窗 */
+/* 分类管理（仅管理员） */
 .placeholder-card { padding: 16px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px dashed var(--line); margin-top: 8px; }
 .placeholder-card b { color: var(--neon-1); }
+.cat-form { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.cat-form input, .cat-form select {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.06); color: #fff; font-size: 13px; min-width: 0; flex: 1;
+}
+.cat-form input[type="number"] { flex: 0 0 72px; width: 72px; }
+.cat-form button {
+  flex: 0 0 auto; padding: 8px 12px; font-size: 12px; cursor: pointer; border-radius: 8px;
+  border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1);
+}
+.cat-game-form select { flex: 1 1 120px; }
+.cat-row { align-items: center; gap: 6px; }
+.cat-row input { flex: 1; min-width: 60px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: #fff; font-size: 12px; }
+.cat-row input.cat-sort { flex: 0 0 64px; width: 64px; }
+.cat-row button { padding: 5px 10px; font-size: 12px; cursor: pointer; border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1); border-radius: 7px; }
+.cat-row button.cat-del { border-color: rgba(255,138,160,.5); background: rgba(255,138,160,.12); color: #ffd0da; }
 
 /* Toast */
 #toast {

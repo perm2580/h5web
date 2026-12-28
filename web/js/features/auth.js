@@ -38,6 +38,16 @@ function updateAccountBadgeOld() {
 }
 */
 
+// 非管理员隐藏「分类管理」标签与区块，连点击入口都不暴露
+export function applyAdminUI() {
+  const tab = $('#center-tabs .acct-tab[data-sec="categories"]');
+  const sec = $('#sec-categories');
+  const admin = !!state.isAdmin;
+  if (tab) tab.style.display = admin ? '' : 'none';
+  if (sec && !admin) sec.classList.remove('active');
+  emit('admin:changed', { isAdmin: admin });
+}
+
 function setMode(m) {
   mode = m;
   $('#tab-login').classList.toggle('active', m === 'login');
@@ -74,6 +84,8 @@ async function submitAuth() {
     if (r.ok && r.token) {
       $('#acct-pass').value = '';
       setAuth(r.username, r.token);
+      state.isAdmin = !!r.isAdmin;
+      applyAdminUI();
       updateAccountBadge();
       closeModal('login-mask');
       emit('auth:success', { username: r.username, token: r.token, justRegistered: mode === 'register' });
@@ -97,6 +109,7 @@ export async function doLogout() {
   }
   emit('auth:logout');
   clearAuth();
+  applyAdminUI();
   updateAccountBadge();
   closeAllModals();
   toast('已退出登录');
@@ -115,16 +128,23 @@ export function initAuth() {
   $('#center-close').addEventListener('click', () => closeModal('center-mask'));
 
   on('auth:expired', () => {
+    applyAdminUI();
     updateAccountBadge();
     closeAllModals();
     toast('登录已失效，请重新登录', 'error');
   });
 
+  applyAdminUI();
   updateAccountBadge();
   if (isLogged()) {
     api('GET', '/api/me').then(r => {
-      if (!r.ok) { clearAuth(); updateAccountBadge(); }
-      else { state.user = r.username; $('#center-username').textContent = r.username; }
+      if (!r.ok) { clearAuth(); applyAdminUI(); updateAccountBadge(); }
+      else {
+        state.user = r.username;
+        state.isAdmin = !!r.isAdmin; // 页面刷新时按账号属性复核一次
+        applyAdminUI();
+        $('#center-username').textContent = r.username;
+      }
     });
   }
 }

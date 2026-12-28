@@ -55,7 +55,13 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.022"
+FALLBACK_VERSION = "1.023"
+# users.txt：空格分隔 4 列，首行为注释标题；第 4 列 admin 为管理员，- 为占位符（缺省按普通用户）
+USERS_HEADER = "# wgame users.txt | username password <save_dir> <role: admin/->"
+USER_ROLE_ADMIN = "admin"
+USER_ROLE_PLACEHOLDER = "-"
+CATEGORY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+GAME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024
@@ -73,8 +79,10 @@ PWD_CHARS = set(string.ascii_letters + string.digits + string.punctuation)
 LOCK = threading.RLock()
 
 # ---------------- 内存状态 ----------------
-USERS = {}     # username -> {"password":str, "dir":str}
+USERS = {}     # username -> {"password":str, "dir":str, "role":str}
 SAVES = {}     # username -> dict(存档)
+CATEGORIES = []  # 分类清单（内存态，写时原子落盘）
+GAME_LIST = []   # 游戏清单（内存态，写时原子落盘）
 HIDDEN = {}    # username -> set(game_id)
 BACKUPS = {}   # username -> list of {"id":int,"ts":int,"data":dict}
 SESSIONS = {}  # token -> username
@@ -102,10 +110,32 @@ def atomic_write(path, text):
 
 
 def write_users():
-    lines = []
+    lines = [USERS_HEADER + "\n"]
     for u, info in USERS.items():
-        lines.append(f"{u} {info['password']} {info['dir']}\n")
+        role = info.get("role", USER_ROLE_PLACEHOLDER)
+        lines.append(f"{u} {info['password']} {info['dir']} {role}\n")
     atomic_write(USERS_FILE, "".join(lines))
+
+
+def write_categories():
+    atomic_write(CATEGORIES_FILE, json.dumps(CATEGORIES, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_games():
+    atomic_write(GAMES_FILE, json.dumps(GAME_LIST, ensure_ascii=False, indent=2) + "\n")
+
+
+def is_admin(username):
+    info = USERS.get(username)
+    return bool(info and info.get("role") == USER_ROLE_ADMIN)
+
+
+def category_by_id(cid):
+    return next((c for c in CATEGORIES if c.get("id") == cid), None)
+
+
+def game_by_id(gid):
+    return next((g for g in GAME_LIST if str(g.get("id")) == str(gid)), None)
 
 
 def write_save(u):
@@ -287,18 +317,25 @@ def init_defaults():
 def load_all():
     init_defaults()
 
-    # 用户列表：用户名 密码 存档目录（存档目录直接位于 DATA_DIR 下）
+    # 用户列表：用户名 密码 存档目录 角色（首行标题与空行跳过；兼容旧 3 列格式）
     if os.path.exists(USERS_FILE):
         with open(USERS_FILE, encoding="utf-8") as f:
             for line in f:
-                parts = line.split()
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split()
                 if len(parts) < 2:
                     continue
                 u, p = parts[0], parts[1]
                 d = parts[2] if len(parts) >= 3 and valid_dir(parts[2]) else u
+                role = parts[3] if len(parts) >= 4 and parts[3] == USER_ROLE_ADMIN else USER_ROLE_PLACEHOLDER
                 if not valid_dir(u):
                     continue
-                USERS[u] = {"password": p, "dir": d}
+                USERS[u] = {"password": p, "dir": d, "role": role}
+
+    CATEGORIES.extend(read_json_file(CATEGORIES_FILE, []) or [])
+    GAME_LIST.extend(read_json_file(GAMES_FILE, []) or [])
 
     for u, info in list(USERS.items()):
         d = user_dir(u)
@@ -431,22 +468,25 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 if username in USERS:
                     return self._send({"ok": False, "error": "用户名已存在"}, 400)
-                USERS[username] = {"password": password, "dir": username}
+                USERS[username] = {"password": password, "dir": username, "role": USER_ROLE_PLACEHOLDER}
                 os.makedirs(os.path.join(user_dir(username), "backups"), exist_ok=True)
                 SAVES[username] = {}
                 HIDDEN[username] = set()
                 BACKUPS[username] = []
                 write_users()
-            return self._send({"ok": True, "token": self._new_token(username), "username": username})
+            return self._send({"ok": True, "token": self._new_token(username), "username": username,
+                               "isAdmin": is_admin(username)})
 
         if path == "/api/login":
+            # 登录时检查一次账号属性，返回是否管理员；后续写接口按 USERS 中的 role 复核
             username = str(d.get("username", "")).strip()
             password = str(d.get("password", ""))
             with LOCK:
                 info = USERS.get(username)
             if not info or info["password"] != password:
                 return self._send({"ok": False, "error": "账号或密码错误"}, 400)
-            return self._send({"ok": True, "token": self._new_token(username), "username": username})
+            return self._send({"ok": True, "token": self._new_token(username), "username": username,
+                               "isAdmin": is_admin(username)})
 
         if path == "/api/logout":
             token = str(d.get("token", ""))
@@ -580,10 +620,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True, "version": get_version()})
 
         if path == "/api/games":
-            return self._send({"ok": True, "games": read_json_file(GAMES_FILE, [])})
+            with LOCK:
+                return self._send({"ok": True, "games": json.loads(json.dumps(GAME_LIST))})
 
         if path == "/api/categories":
-            return self._send({"ok": True, "categories": read_json_file(CATEGORIES_FILE, [])})
+            with LOCK:
+                return self._send({"ok": True, "categories": json.loads(json.dumps(CATEGORIES))})
 
         if path == "/api/save":
             user = self._user_by_token((qs.get("token") or [None])[0])
@@ -617,7 +659,7 @@ class Handler(BaseHTTPRequestHandler):
             user = self._user_by_token((qs.get("token") or [None])[0])
             if not user:
                 return self._send({"ok": False, "error": "未登录"}, 401)
-            return self._send({"ok": True, "username": user})
+            return self._send({"ok": True, "username": user, "isAdmin": is_admin(user)})
 
         if path == "/api/chat":
             action = (qs.get("action") or ["list"])[0]
@@ -673,14 +715,111 @@ class Handler(BaseHTTPRequestHandler):
         return self._send({"ok": False, "error": "NOT_FOUND"}, 404)
 
 
-    # ---------------- 预留写操作骨架 ----------------
+    # ---------------- 分类管理（仅管理员） ----------------
+    def _require_admin(self, body):
+        user = self._user_by_token(body.get("token"))
+        if not user:
+            return self._send({"ok": False, "error": "未登录"}, 401)
+        if not is_admin(user):
+            return self._send({"ok": False, "error": "FORBIDDEN"}, 403)
+        return user
+
     def handle_categories(self, method, path, body):
-        """分类管理写操作（创建/修改/删除）：预留接口，统一 501。"""
-        return self._send({"ok": False, "error": "not_implemented"}, 501)
+        """分类创建 / 修改 / 删除；仅 users.txt 第 4 列为 admin 的账号可操作。"""
+        denied = self._require_admin(body)
+        if not isinstance(denied, str):
+            return denied
+        cid = path[len("/api/categories/"):] if path.startswith("/api/categories/") else ""
+        with LOCK:
+            if method == "POST":
+                name = str(body.get("name", "")).strip()
+                if not (1 <= len(name) <= 24):
+                    return self._send({"ok": False, "error": "分类名称需 1-24 字"}, 400)
+                if any(c.get("name") == name for c in CATEGORIES):
+                    return self._send({"ok": False, "error": "分类名称已存在"}, 400)
+                try:
+                    sort = int(body.get("sort", 0))
+                except (TypeError, ValueError):
+                    return self._send({"ok": False, "error": "排序需为整数"}, 400)
+                new_id = "cat_" + secrets.token_hex(4)
+                CATEGORIES.append({"id": new_id, "name": name, "sort": sort})
+                write_categories()
+                return self._send({"ok": True, "id": new_id, "categories": CATEGORIES})
+            if method == "PUT":
+                if not CATEGORY_ID_RE.match(cid):
+                    return self._send({"ok": False, "error": "分类 id 错误"}, 400)
+                cat = category_by_id(cid)
+                if not cat:
+                    return self._send({"ok": False, "error": "分类不存在"}, 404)
+                if "name" in body:
+                    name = str(body.get("name", "")).strip()
+                    if not (1 <= len(name) <= 24):
+                        return self._send({"ok": False, "error": "分类名称需 1-24 字"}, 400)
+                    if any(c.get("name") == name and c.get("id") != cid for c in CATEGORIES):
+                        return self._send({"ok": False, "error": "分类名称已存在"}, 400)
+                    cat["name"] = name
+                if "sort" in body:
+                    try:
+                        cat["sort"] = int(body.get("sort"))
+                    except (TypeError, ValueError):
+                        return self._send({"ok": False, "error": "排序需为整数"}, 400)
+                # 首页按 category 字符串分组，分类改名时同步游戏清单
+                for g in GAME_LIST:
+                    if g.get("categoryId") == cid:
+                        g["category"] = cat["name"]
+                write_categories()
+                write_games()
+                return self._send({"ok": True, "categories": CATEGORIES, "games": GAME_LIST})
+            if method == "DELETE":
+                if not CATEGORY_ID_RE.match(cid):
+                    return self._send({"ok": False, "error": "分类 id 错误"}, 400)
+                if cid == "cat_default":
+                    return self._send({"ok": False, "error": "默认分类不可删除"}, 400)
+                cat = category_by_id(cid)
+                if not cat:
+                    return self._send({"ok": False, "error": "分类不存在"}, 404)
+                default = category_by_id("cat_default") or {"name": "默认"}
+                for g in GAME_LIST:
+                    if g.get("categoryId") == cid:
+                        g["categoryId"] = "cat_default"
+                        g["category"] = default.get("name", "默认")
+                CATEGORIES[:] = [c for c in CATEGORIES if c.get("id") != cid]
+                write_categories()
+                write_games()
+                return self._send({"ok": True, "categories": CATEGORIES, "games": GAME_LIST})
+        return self._send({"ok": False, "error": "UNKNOWN_ACTION"}, 400)
 
     def handle_game_update(self, method, path, body):
-        """游戏归属分类/排序/名称修改：预留接口，统一 501。"""
-        return self._send({"ok": False, "error": "not_implemented"}, 501)
+        """游戏归属分类 / 排序 / 名称修改；仅管理员。"""
+        denied = self._require_admin(body)
+        if not isinstance(denied, str):
+            return denied
+        gid = path[len("/api/games/"):]
+        if not GAME_ID_RE.match(gid):
+            return self._send({"ok": False, "error": "游戏 id 错误"}, 400)
+        with LOCK:
+            game = game_by_id(gid)
+            if not game:
+                return self._send({"ok": False, "error": "游戏不存在"}, 404)
+            if "categoryId" in body:
+                cid = str(body.get("categoryId", ""))
+                cat = category_by_id(cid)
+                if not cat:
+                    return self._send({"ok": False, "error": "分类不存在"}, 400)
+                game["categoryId"] = cid
+                game["category"] = cat.get("name", "默认")
+            if "sort" in body:
+                try:
+                    game["sort"] = int(body.get("sort"))
+                except (TypeError, ValueError):
+                    return self._send({"ok": False, "error": "排序需为整数"}, 400)
+            if "name" in body:
+                name = str(body.get("name", "")).strip()
+                if not (1 <= len(name) <= 64):
+                    return self._send({"ok": False, "error": "游戏名称需 1-64 字"}, 400)
+                game["name"] = name
+            write_games()
+            return self._send({"ok": True, "games": GAME_LIST})
 
     def do_PUT(self):
         parsed = urlparse(self.path)
