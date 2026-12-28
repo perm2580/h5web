@@ -53,8 +53,8 @@
       pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   }
   function newSessionId() {
-    var r = Math.random().toString(36).slice(2, 8);
-    return fileStamp() + '-' + r;
+    // 服务器文件名固定为「程序名+日期+时间」：lc100g-YYYYMMDD-HHMMSS.log，不加随机后缀
+    return fileStamp();
   }
   function sessionKey() { return KEY_PREFIX + sessionId; }
   function serverFileName() { return GAME + '-' + sessionId + '.log'; }

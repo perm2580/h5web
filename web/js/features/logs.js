@@ -57,7 +57,21 @@ export async function renderLogs() {
     });
     const btn = el('button', { type: 'button', text: '下载' });
     btn.addEventListener('click', () => downloadLog(item.name));
-    box.appendChild(el('div', { class: 'bk-row' }, [name, btn]));
+    const del = el('button', { type: 'button', class: 'log-del', text: '删除' });
+    del.style.borderColor = 'rgba(255,138,160,.5)';
+    del.style.background = 'rgba(255,138,160,.12)';
+    del.style.color = '#ffd0da';
+    del.addEventListener('click', async () => {
+      if (window.confirm && !window.confirm('确定删除日志 ' + item.name + '？')) return;
+      const r = await api('POST', '/api/log/delete', { name: item.name });
+      if (r.ok) {
+        toast('已删除 ' + item.name, 'success');
+        await renderLogs();
+      } else {
+        toast('删除失败：' + (r.error || '未知错误'), 'error');
+      }
+    });
+    box.appendChild(el('div', { class: 'bk-row' }, [name, btn, del]));
   });
 }
 

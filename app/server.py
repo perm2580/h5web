@@ -55,7 +55,7 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.019"
+FALLBACK_VERSION = "1.020"
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024
@@ -548,6 +548,20 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send({"ok": False, "error": status}, 400)
                     return self._send({"ok": True, "file": name, "path": LOG_DIR_NAME + "/" + name, "status": status})
             return self._send({"ok": False, "error": "UNKNOWN_ACTION"}, 400)
+
+        if path == "/api/log/delete":
+            user = self._user_by_token(d.get("token"))
+            if not user:
+                return self._send({"ok": False, "error": "未登录"}, 401)
+            name = str(d.get("name", ""))
+            if not LOG_FILE_RE.match(name):
+                return self._send({"ok": False, "error": "文件名错误"}, 400)
+            with LOCK:
+                try:
+                    os.remove(os.path.join(user_log_dir(user), name))
+                except OSError:
+                    pass
+            return self._send({"ok": True})
 
         return self._send({"ok": False, "error": "NOT_FOUND"}, 404)
 

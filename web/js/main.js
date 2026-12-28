@@ -105,7 +105,22 @@ function initGlobalEvents() {
   updateNavLabels();
 }
 
+// 账号中心版本号从后端 /api/version 读取，避免一直停留在「--」
+async function initVersion() {
+  try {
+    const resp = await fetch('/api/version', { cache: 'no-store' });
+    const d = await resp.json();
+    const v = d && d.version;
+    if (!v) return;
+    const bottom = $('#app-version');
+    const header = $('#center-version');
+    if (bottom) bottom.textContent = v;
+    if (header) header.textContent = `（${v}）`;
+  } catch (err) {}
+}
+
 function bootstrap() {
+  initVersion();
   initModals();
   initGlobalEvents();
   initAuth();

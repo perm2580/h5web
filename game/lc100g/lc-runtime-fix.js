@@ -439,7 +439,7 @@
     // 这里在 src 赋值且缓存命中时同步 fire('canplay')，让 loadNative/loadOneShotAudio 立即 resolve。
     var srcUrl = '';
     var ctx = {
-      src: '', autoplay: false, loop: false, volume: 1, paused: true,
+      src: '', autoplay: false, loop: false, paused: true,
       play: function () {
         // 场景切换前创建的短音效上下文，其异步回调若在切画面后才兑现，一律不再起播
         if (bornScene !== sceneGen && !state.loop) {
@@ -538,6 +538,22 @@
         state.loop = !!v;
         if (fallback) fallback.loop = state.loop;
         if (state.source) state.source.loop = state.loop;
+      },
+      configurable: true
+    });
+    // 音量开关/滑条设置后，rd.GameDataModel 会把系数乘到 ctx.volume；
+    // 这里同步到 gainNode 与回退 <audio>，保证正在播放的音频也立即生效
+    Object.defineProperty(ctx, 'volume', {
+      get: function () { return state.volume; },
+      set: function (v) {
+        var n = Number(v);
+        state.volume = isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+        if (state.gain) {
+          try { state.gain.gain.value = state.volume; } catch (e) {}
+        }
+        if (fallback) {
+          try { fallback.volume = state.volume; } catch (e) {}
+        }
       },
       configurable: true
     });
@@ -798,5 +814,130 @@
       }, 250);
     }
     setInterval(install, 200);
+  })();
+
+  // 5) 游戏设置面板补齐「音乐 / 音效」音量开关与滑条。
+  //    原 setUI 位于缺失的 homeActivity 分包；这里接管原生 DOM 设置面板，
+  //    通过 rd.GameDataModel.musicVolume / soundVolume 与 rd.Audio 实时生效。
+  (function () {
+    'use strict';
+    var WIN = window, N = WIN.__LCN__ || {};
+    var store = N.store || WIN.localStorage;
+    var proto = N.storeProto || (store && Object.getPrototypeOf(store));
+    var KEY_M = 'lc100g:audio:music', KEY_S = 'lc100g:audio:sound';
+    var lastMusic = 1, lastSound = 1, lastNonZeroMusic = 1, lastNonZeroSound = 1, bound = false;
+
+    function getPref(k, d) {
+      try {
+        var v = proto ? proto.getItem.call(store, k) : store.getItem(k);
+        if (v == null) return d;
+        var n = Number(v);
+        return isFinite(n) ? Math.max(0, Math.min(1, n)) : d;
+      } catch (e) { return d; }
+    }
+    function setPref(k, v) {
+      try { if (proto) proto.setItem.call(store, k, String(v)); else store.setItem(k, String(v)); } catch (e) {}
+    }
+    function el(id) { return N.getById ? N.getById(id) : document.getElementById(id); }
+    function mk(tag) { return N.create ? N.create(tag) : document.createElement(tag); }
+    function on(node, ev, fn) { (N.on ? N.on.call(node, ev, fn) : node.addEventListener(ev, fn)); }
+    // 兼容旧版 index.html：运行时动态插入「音乐 / 音效」两行，无需改页面骨架
+    function ensureDom() {
+      if (el('lc-music-toggle')) return true;
+      var panel = el('lc-settings-panel');
+      var card = panel && panel.querySelector && panel.querySelector('.lc-card');
+      var anchor = el('lc-log-toggle');
+      if (!card || !anchor || !anchor.parentNode) return false;
+      var row = anchor.parentNode;
+      function build(prefix, labelText) {
+        var l = mk('label'); l.className = 'lc-row';
+        var cb = mk('input'); cb.type = 'checkbox'; cb.id = prefix + '-toggle';
+        cb.style.width = '18px'; cb.style.height = '18px'; cb.style.accentColor = '#00c8ff'; cb.style.flex = 'none';
+        var txt = mk('span'); txt.textContent = labelText;
+        var rg = mk('input'); rg.type = 'range'; rg.min = '0'; rg.max = '100'; rg.value = '100';
+        rg.id = prefix + '-range'; rg.className = 'lc-vol';
+        rg.style.flex = '1'; rg.style.width = 'auto'; rg.style.accentColor = '#00c8ff'; rg.style.cursor = 'pointer';
+        l.appendChild(cb); l.appendChild(txt); l.appendChild(rg);
+        card.insertBefore(l, row);
+      }
+      build('lc-music', '音乐');
+      build('lc-sound', '音效');
+      return true;
+    }
+    function clamp(v) { var n = Number(v); return isFinite(n) ? Math.max(0, Math.min(1, n)) : 1; }
+    function modelValue(obj, key) {
+      try {
+        var v = obj && obj[key];
+        if (v == null) return -1;
+        var n = Number(v);
+        return isFinite(n) ? Math.max(0, Math.min(1, n)) : -1;
+      } catch (e) { return -1; }
+    }
+    function apply() {
+      var mv = clamp(lastMusic), sv = clamp(lastSound);
+      try {
+        var rd = WIN.rd;
+        if (rd && rd.GameDataModel) {
+          rd.GameDataModel.musicVolume = mv;
+          rd.GameDataModel.soundVolume = sv;
+        }
+        if (rd && rd.Audio) {
+          if (typeof rd.Audio.setMusicVolume === 'function') rd.Audio.setMusicVolume(1);
+          if (typeof rd.Audio.stopSound === 'function') rd.Audio.stopSound();
+        }
+      } catch (e) {}
+      setPref(KEY_M, mv);
+      setPref(KEY_S, sv);
+    }
+    function syncUI() {
+      if (!ensureDom()) return false;
+      var mChk = el('lc-music-toggle'), sChk = el('lc-sound-toggle');
+      var mRange = el('lc-music-range'), sRange = el('lc-sound-range');
+      if (!mChk || !sChk || !mRange || !sRange) return false;
+      if (!bound) {
+        bound = true;
+        var dm = WIN.rd && WIN.rd.GameDataModel;
+        var dmM = modelValue(dm, 'musicVolume'), dmS = modelValue(dm, 'soundVolume');
+        lastMusic = dmM >= 0 ? dmM : getPref(KEY_M, 1);
+        lastSound = dmS >= 0 ? dmS : getPref(KEY_S, 1);
+        lastNonZeroMusic = lastMusic > 0 ? lastMusic : 1;
+        lastNonZeroSound = lastSound > 0 ? lastSound : 1;
+        on(mChk, 'change', function () {
+          if (!mChk.checked) { if (lastMusic > 0) lastNonZeroMusic = lastMusic; lastMusic = 0; }
+          else lastMusic = lastNonZeroMusic;
+          apply(); syncUI();
+        });
+        on(sChk, 'change', function () {
+          if (!sChk.checked) { if (lastSound > 0) lastNonZeroSound = lastSound; lastSound = 0; }
+          else lastSound = lastNonZeroSound;
+          apply(); syncUI();
+        });
+        on(mRange, 'input', function () {
+          lastMusic = clamp(Number(mRange.value) / 100);
+          if (lastMusic > 0) lastNonZeroMusic = lastMusic;
+          apply(); syncUI();
+        });
+        on(sRange, 'input', function () {
+          lastSound = clamp(Number(sRange.value) / 100);
+          if (lastSound > 0) lastNonZeroSound = lastSound;
+          apply(); syncUI();
+        });
+      }
+      try {
+        var dm2 = WIN.rd && WIN.rd.GameDataModel;
+        if (dm2) {
+          var curM = modelValue(dm2, 'musicVolume'), curS = modelValue(dm2, 'soundVolume');
+          if (curM >= 0) lastMusic = curM;
+          if (curS >= 0) lastSound = curS;
+        }
+      } catch (e) {}
+      mChk.checked = lastMusic > 0;
+      sChk.checked = lastSound > 0;
+      mRange.value = String(Math.round(lastMusic * 100));
+      sRange.value = String(Math.round(lastSound * 100));
+      return true;
+    }
+    setInterval(syncUI, 300);
+    syncUI();
   })();
 })();
