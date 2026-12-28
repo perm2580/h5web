@@ -630,6 +630,7 @@
   (function () {
     var LOADING = 'loading:prefabs/loadingUI';
     var SETTING = 'homeActivity:prefab/setUI';
+    var RESTORE_ENERGY = 'homeActivity:prefab/restoreEnergyUI';
     var MAX_LOADING_MS = 5000;
     var patched = false, shownAt = 0;
     var HIDE_HOME = ['rankRoot', 'arenaRankingBtn', 'rankingBtn', 'gameClubBtn', 'inviteBtn', 'linkageBtn'];
@@ -709,6 +710,17 @@
           if (name === SETTING) {
             log('INFO', 'settings', '拦截缺失的 setUI 弹窗，打开本地设置面板');
             try { WIN.__LC_OPEN_SETTINGS__ && WIN.__LC_OPEN_SETTINGS__(); } catch (e) {}
+            return Promise.resolve(null);
+          }
+          if (name === RESTORE_ENERGY) {
+            // 恢复体力弹窗同样位于缺失的 homeActivity 分包：不让它卡「载入中」，
+            // 改走本地模拟激励广告（奖励回调由业务侧 rd.Ads.showRewardAd 触发）
+            log('INFO', 'restoreEnergy', '拦截缺失的 restoreEnergyUI 弹窗，改走本地模拟激励广告');
+            try {
+              if (WIN.rd && WIN.rd.Ads && WIN.rd.Ads.showRewardAd) {
+                WIN.rd.Ads.showRewardAd({ success: function () {}, fail: function () {} }, 'restoreEnergy');
+              }
+            } catch (e) {}
             return Promise.resolve(null);
           }
           if (name === LOADING) { shownAt = Date.now(); log('INFO', 'loadingUI', 'showDialog(LOADING)'); }
@@ -1017,6 +1029,55 @@
         };
       }
       if (WIN.__LC_LOG__) WIN.__LC_LOG__('INFO', 'warmup', '预热池扩容: soldierHit=24 weaponPiece=12 跳字6类×8');
+    }
+    setInterval(install, 200);
+    install();
+  })();
+
+  // 7) 激励广告统一兜底：离线环境 videoPC / homeActivity 等分包缺失时，
+  //    rd.Platform.sendData(CMD_SHOW_REWARD_VIDEO_AD) 的 success 回调可能永不触发，
+  //    表现为主页顶部体力按钮等激励点位点击无反应、卡「载入中」。
+  //    接管 rd.Ads.showRewardAd，复用 wx-runtime.js 的本地 2 秒模拟广告：
+  //    看完调用业务 success(1) 发放奖励，跳过则 fail()，并主动清掉 LOADING 弹窗。
+  (function () {
+    'use strict';
+    var WIN = window, done = false, playing = false;
+    function log(level, tag, detail) {
+      try { if (WIN.__LC_LOG__) WIN.__LC_LOG__(level, tag, detail); } catch (e) {}
+    }
+    function install() {
+      if (done) return;
+      var A = WIN.rd && WIN.rd.Ads;
+      if (!A || typeof A.showRewardAd !== 'function' || !WIN.__LC_PLAY_MOCK_AD__) return;
+      done = true;
+      WIN.__LC_ORIG_SHOW_REWARD_AD__ = A.showRewardAd;
+      A.showRewardAd = function (o, mode, extra) {
+        var cb = o || {};
+        if (playing) { log('WARN', 'rewardAd', '模拟广告播放中，忽略重复激励请求'); return; }
+        playing = true;
+        log('INFO', 'rewardAd', '接管激励广告点位 mode=' + String(mode) + '（本地 2 秒模拟）');
+        var finish = function (isEnded) {
+          playing = false;
+          try {
+            var U = WIN.rd && WIN.rd.UI;
+            if (U && U.hideDialog) U.hideDialog('loading:prefabs/loadingUI');
+          } catch (e) {}
+          if (isEnded) {
+            log('INFO', 'rewardAd', '模拟广告播放完成，发放激励奖励');
+            try { if (typeof cb.success === 'function') cb.success(1); }
+            catch (e) { log('ERROR', 'rewardAd.success', String(e)); }
+          } else {
+            log('INFO', 'rewardAd', '模拟广告被跳过，不发奖励');
+            try { if (typeof cb.fail === 'function') cb.fail(); } catch (e) {}
+          }
+        };
+        try { WIN.__LC_PLAY_MOCK_AD__(finish); }
+        catch (e) {
+          log('ERROR', 'rewardAd', '模拟广告启动失败：' + String(e));
+          finish(false);
+        }
+      };
+      log('INFO', 'rewardAd', '激励广告兜底已安装');
     }
     setInterval(install, 200);
     install();

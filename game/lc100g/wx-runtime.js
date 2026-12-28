@@ -809,6 +809,8 @@
       };
     }
 
+    // 供运行时补丁统一接管激励广告点位（如主页顶部体力按钮），复用同一套 2 秒模拟广告层
+    window.__LC_PLAY_MOCK_AD__ = playOverlay;
     wx.createRewardedVideoAd = function (cfg) { return createAdMock(cfg); };
     wx.createInterstitialAd = function (cfg) {
       var ad = createAdMock(cfg);
