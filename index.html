@@ -133,6 +133,7 @@
       <div class="acct-tabs" id="center-tabs">
         <div class="acct-tab active" data-sec="game">游戏显示</div>
         <div class="acct-tab" data-sec="backup">备份回滚</div>
+        <div class="acct-tab" data-sec="logs">日志</div>
         <div class="acct-tab" data-sec="categories">分类管理</div>
       </div>
 
@@ -151,6 +152,12 @@
         <p class="acct-hint">💾 保留最近 5 份存档备份，出问题点"恢复"即可回退。</p>
         <button class="acct-btn" id="bk-now" type="button" style="width:auto;padding:8px 14px">＋ 立即备份当前存档</button>
         <div class="bk-list" id="bk-list"></div>
+      </div>
+
+      <div class="acct-section" id="sec-logs">
+        <p class="acct-hint">📄 游戏日志存放在你的用户目录 log/ 下；每天 12:00 后进入游戏时清理昨天 12:00 前的过期日志。游戏卡住时也可直接下载。</p>
+        <button class="acct-btn" id="log-refresh" type="button" style="width:auto;padding:8px 14px">刷新日志列表</button>
+        <div class="bk-list" id="log-list"></div>
       </div>
 
       <div class="acct-section" id="sec-categories">

@@ -123,7 +123,8 @@
 .bk-list { max-height: 40vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .bk-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 9px 11px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 12px; }
 .bk-row .bk-time { flex: 1; }
-.bk-row button { padding: 5px 12px; font-size: 12px; cursor: pointer; border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1); border-radius: 7px; }
+.bk-row button, .bk-row .log-dl { padding: 5px 12px; font-size: 12px; cursor: pointer; border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1); border-radius: 7px; text-decoration: none; white-space: nowrap; }
+.bk-row .log-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 分类管理占位浮窗 */
 .placeholder-card { padding: 16px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px dashed var(--line); margin-top: 8px; }

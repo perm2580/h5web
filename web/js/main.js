@@ -10,6 +10,7 @@ import { initGames, loadGames } from './features/games.js';
 import { initHistory } from './features/history.js';
 // import { initChat } from './features/chat.js'; // 聊天室模块已停用
 import { initBackup } from './features/backup.js';
+import { initLogs } from './features/logs.js';
 import { initCategories } from './features/categories.js';
 
 function initAmbient() {
@@ -33,14 +34,14 @@ function initAmbient() {
       if (!document.fullscreenElement) {
         (root.requestFullscreen || root.webkitRequestFullscreen || function () {}).call(root);
       } else {
-        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(root);
       }
     } catch (err) {
       toast('当前浏览器不支持全屏', 'error');
     }
   };
   document.addEventListener('fullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement));
-  document.addEventListener('webkitfullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement));
+  document.addEventListener('webkitfullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.webkitFullscreenElement));
   $('#nav-fullscreen').addEventListener('click', toggleFullscreen);
 
   // 移动端下拉刷新
@@ -113,6 +114,7 @@ function bootstrap() {
   initHistory();
   // initChat(); // 聊天室模块已停用
   initBackup();
+  initLogs();
   initCategories();
   initAmbient();
   initRouter();
