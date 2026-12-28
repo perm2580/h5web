@@ -55,7 +55,7 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.021"
+FALLBACK_VERSION = "1.022"
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024
@@ -254,28 +254,34 @@ def read_json_file(path, fallback):
         return fallback
 
 
-def get_version():
-    for p in (VERSION_FILE, APP_VERSION_FILE):
-        try:
-            with open(p, encoding="utf-8") as f:
-                v = f.read().strip()
-            if v:
-                return v
-        except OSError:
-            pass
+def _read_startup_version():
+    """容器启动时读取一次镜像内版本号，之后全进程使用内存值，请求期不再读盘。"""
+    try:
+        with open(APP_VERSION_FILE, encoding="utf-8") as f:
+            v = f.read().strip()
+        if v:
+            return v
+    except OSError:
+        pass
     return FALLBACK_VERSION
 
 
+APP_VERSION = _read_startup_version()
+
+
+def get_version():
+    return APP_VERSION
+
+
 def init_defaults():
-    """首次启动从 /app/defaults 与 /app/version 初始化 /data，幂等且不覆盖已有数据。"""
+    """首次启动从 /app/defaults 与 /app/version 初始化 /data；版本文件每次启动同步为镜像版本。"""
     os.makedirs(DATA_DIR, exist_ok=True)
     for name in ("games.json", "categories.json"):
         dst = os.path.join(DATA_DIR, name)
         src = os.path.join(DEFAULTS_DIR, name)
         if not os.path.exists(dst) and os.path.exists(src):
             shutil.copyfile(src, dst)
-    if not os.path.exists(VERSION_FILE) and os.path.exists(APP_VERSION_FILE):
-        shutil.copyfile(APP_VERSION_FILE, VERSION_FILE)
+    atomic_write(VERSION_FILE, APP_VERSION + "\n")
 
 
 def load_all():

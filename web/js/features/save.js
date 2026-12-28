@@ -1,5 +1,5 @@
 // 存档同步：采集 / 覆盖 / 上传 / 拉取 / 合并 / 登录决策 / 导出导入
-import { MANAGE_KEYS, STORAGE_KEYS, SESSION_KEYS, SYNC_INTERVAL } from '../core/constants.js';
+import { MANAGE_KEYS, STORAGE_KEYS, SESSION_KEYS } from '../core/constants.js';
 import { state, isLogged } from '../core/state.js';
 import * as store from '../core/store.js';
 import { api } from '../core/api.js';
@@ -90,9 +90,11 @@ export async function pullSave(silent = false) {
   }
 }
 
+// 原 4 秒定时上传已停用（存档改为仅退出游戏时自动上传，其余手动）
+// 保留函数体注释，便于回退
 export function startSync() {
-  stopSync();
-  state.syncTimer = setInterval(() => pushSave(true), SYNC_INTERVAL);
+  // stopSync();
+  // state.syncTimer = setInterval(() => pushSave(true), SYNC_INTERVAL);
 }
 
 export function stopSync() {
@@ -128,7 +130,7 @@ async function resolveDecision(decision, localData, cloudData, username) {
   else if (decision === 'merge') applySave(mergeSaves(cloudData, localData));
   else if (decision === 'cloud') applySave(cloudData);
   await pushSave(true);
-  startSync();
+  // startSync(); // 定时自动上传已停用
   renderSaveList();
   emit('save:changed');
   toast(`已登录：${username}`);
@@ -231,20 +233,23 @@ export function initSave() {
 
   on('auth:success', afterAuth);
   on('auth:logout', () => { stopSync(); setSyncPaused(false); });
-  on('save:changed', () => { pushSave(true); });
+  // 存档仅退出游戏时自动上传，其余由账号中心「立即上传」手动触发
+  // on('save:changed', () => { pushSave(true); }); // 原自动上传已注释
+  on('game:exit', () => { pushSave(true); });
   on('save:restore', () => { pullSave(false).then(() => emit('save:changed')); });
   on('center:open', renderSaveList);
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') pushSave(true);
-  });
-  window.addEventListener('beforeunload', () => { if (isLogged()) pushSave(true); });
+  // 原切后台 / 关页自动上传已注释（日志的 flush 由 lc-logger.js 独立处理）
+  // document.addEventListener('visibilitychange', () => {
+  //   if (document.visibilityState === 'hidden') pushSave(true);
+  // });
+  // window.addEventListener('beforeunload', () => { if (isLogged()) pushSave(true); });
 
   if (isLogged()) {
     if (store.getSession(SESSION_KEYS.DECISION_PENDING) === '1') {
       initPendingDecision();
     } else {
-      pullSave(true).then(startSync);
+      pullSave(true);
     }
   }
 }

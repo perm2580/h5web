@@ -67,19 +67,20 @@
   <footer>小提示：祝大家游戏愉快。</footer>
 
   <div class="bottom-nav" role="navigation" aria-label="底部导航">
+    <!-- 原 4 按钮布局暂时保留注释，便于回退
     <div class="nav-item active" data-view="home">首页</div>
-    <!-- 聊天室入口已停用
-    <div class="nav-item nav-chat-narrow" data-view="chat">聊天室</div>
-    -->
     <div class="nav-item nav-acct" id="nav-account">账号</div>
     <div class="nav-item" data-view="history">历史</div>
     <div class="nav-item nav-fullscreen" id="nav-fullscreen" title="全屏">全屏</div>
+    -->
+    <div class="nav-item active" data-view="home">首页</div>
+    <div class="nav-item" data-view="history">历史</div>
+    <div class="nav-item nav-fullscreen" id="nav-fullscreen" title="全屏" aria-label="全屏"></div>
     <div class="nav-item" id="nav-refresh" data-action="refresh" style="display:none">刷新缓存</div>
   </div>
 
-  <!-- 右上角账号悬浮按钮已停用，仅保留底部 tab 栏「账号」入口
-  <div id="acct-fab" title="账号与进度">👤</div>
-  -->
+  <!-- 右上角圆形人像账号入口（替代底部账号按钮） -->
+  <div id="acct-fab" title="账号与进度" aria-label="账号与进度">👤</div>
 
   <div class="acct-mask" id="login-mask">
     <div class="acct-panel">

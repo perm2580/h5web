@@ -50,7 +50,8 @@ footer {
 body.game-active { padding-bottom: 0 !important; overflow: hidden; }
 body.game-active header,
 body.game-active footer,
-body.game-active .bottom-nav { display: none !important; }
+body.game-active .bottom-nav,
+body.game-active #acct-fab { display: none !important; }
 body.game-active main { padding-bottom: 0 !important; height: 100dvh; }
 body.game-active #game-view .chat-wrap,
 body.game-active #game-view .chat-card,
@@ -76,7 +77,8 @@ body.game-active #game-frame {
 /* 全屏模式：隐藏浏览器内可见的上下横幅，游戏占满屏幕 */
 body.is-fullscreen header,
 body.is-fullscreen footer,
-body.is-fullscreen .bottom-nav { display: none !important; }
+body.is-fullscreen .bottom-nav,
+body.is-fullscreen #acct-fab { display: none !important; }
 body.is-fullscreen main { padding-bottom: 0 !important; }
 body.is-fullscreen #game-frame { height: 100dvh !important; }
 body.is-fullscreen #game-container,

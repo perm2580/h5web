@@ -14,6 +14,9 @@ export function unloadGame() {
       const w = frame.contentWindow;
       if (w && w.__LC_RELEASE_ALL_AUDIO__) w.__LC_RELEASE_ALL_AUDIO__();
       else if (w) w.postMessage({ type: 'portal:release-audio' }, location.origin);
+      // 退出游戏/回到目录页时立即补传最后一段日志缓冲（独立上传流程）
+      if (w && w.__LC_FLUSH_LOG__) w.__LC_FLUSH_LOG__();
+      else if (w) w.postMessage({ type: 'portal:flush-log' }, location.origin);
     } catch (e) {}
     frame.remove();
   }
@@ -35,6 +38,8 @@ export function unloadGame() {
     screen.unlockOrientation();
   }
   updateNavLabels();
+  // 通知存档模块：退出游戏/回到目录页时自动上传一次（未登录则仅保留本地）
+  emit('game:exit');
 }
 
 export function updateNavLabels() {

@@ -164,10 +164,17 @@
 .nav-item[data-view="history"]::before { content: "🕘"; }
 /* .nav-chat-narrow { flex: .55; max-width: 110px; font-size: 0; gap: 0; } 已停用 */
 /* .nav-chat-narrow::before { font-size: 16px; margin: 0; } 已停用 */
+/* 原 4 按钮尺寸定义保留注释，便于回退
 .nav-fullscreen { flex: .55; max-width: 110px; }
 .nav-acct { flex: .7; max-width: 130px; }
 #nav-account::before { content: "👤"; }
 #nav-fullscreen::before { content: "⛶"; }
+*/
+/* 底部 2 宽（首页、历史）+ 1 窄（全屏仅符号） */
+.nav-item[data-view="home"],
+.nav-item[data-view="history"] { flex: 1; max-width: 240px; }
+.nav-fullscreen { flex: 0 0 44px; max-width: 44px; min-width: 44px; padding: 0; font-size: 0; gap: 0; }
+#nav-fullscreen::before { content: "⛶"; font-size: 20px; margin: 0; }
 #nav-refresh::before { content: "↻"; }
 
 @media (max-width: 600px) {

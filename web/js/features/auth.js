@@ -10,8 +10,21 @@ import { toast } from '../ui/toast.js';
 
 let mode = 'login';
 
-// 登录状态绿点挂在底部 tab 栏「账号」按钮上
+// 登录状态绿点挂在右上角圆形人像账号按钮上
 function updateAccountBadge() {
+  const fab = $('#acct-fab');
+  if (!fab) return;
+  let badge = fab.querySelector('.badge-logged');
+  if (isLogged() && !badge) {
+    badge = document.createElement('span');
+    badge.className = 'badge-logged';
+    fab.appendChild(badge);
+  } else if (!isLogged() && badge) {
+    badge.remove();
+  }
+}
+/* 原底部账号按钮绿点逻辑保留注释
+function updateAccountBadgeOld() {
   const nav = $('#nav-account');
   if (!nav) return;
   let badge = nav.querySelector('.badge-logged');
@@ -23,6 +36,7 @@ function updateAccountBadge() {
     badge.remove();
   }
 }
+*/
 
 function setMode(m) {
   mode = m;
@@ -95,8 +109,8 @@ export function initAuth() {
   $('#acct-close').addEventListener('click', () => closeModal('login-mask'));
   $('#acct-pass').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
   $('#acct-user').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
-  $('#nav-account').addEventListener('click', openAccountCenter);
-  // $('#acct-fab').addEventListener('click', openAccountCenter); // 右上角按钮已停用
+  // $('#nav-account').addEventListener('click', openAccountCenter); // 原底部账号入口已注释
+  $('#acct-fab').addEventListener('click', openAccountCenter);
   $('#center-logout').addEventListener('click', doLogout);
   $('#center-close').addEventListener('click', () => closeModal('center-mask'));
 

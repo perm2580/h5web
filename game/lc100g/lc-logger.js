@@ -291,6 +291,16 @@
   }
   WIN.addEventListener('error', onError, true);
   WIN.addEventListener('unhandledrejection', onReject, true);
+  // 退出游戏 / 回到目录页 / 关页 / 崩溃时立即补传最后一段日志缓冲
+  WIN.addEventListener('pagehide', function () { flushUpload(true); }, true);
+  WIN.addEventListener('beforeunload', function () { flushUpload(true); }, true);
+  WIN.addEventListener('message', function (e) {
+    var origin = WIN.location && WIN.location.origin;
+    if (e && (!origin || e.origin === origin) && e.data && e.data.type === 'portal:flush-log') {
+      flushUpload(true);
+    }
+  }, true);
+  WIN.__LC_FLUSH_LOG__ = function () { flushUpload(true); };
 
   // 供运行时补丁与业务链路调用：__LC_LOG__(level, tag, detail, withContext)
   WIN.__LC_LOG__ = function (level, tag, detail, withContext) {

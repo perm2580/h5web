@@ -1,5 +1,5 @@
 /* 登录注册、存档决策、账号中心、备份列表、占位浮窗与 toast */
-/* 右上角账号悬浮按钮已停用
+/* 右上角圆形人像账号入口 */
 #acct-fab {
   position: fixed; top: calc(10px + var(--safe-top)); right: 12px; z-index: 2000;
   width: 44px; height: 44px; border-radius: 50%; cursor: pointer;
@@ -7,10 +7,16 @@
   border: 1px solid rgba(255,255,255,.25); color: #fff; font-size: 20px;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 6px 18px rgba(0,0,0,.4); backdrop-filter: blur(8px);
+  user-select: none; -webkit-tap-highlight-color: transparent;
 }
 #acct-fab:active { transform: scale(.94); }
-*/
+/* 原底部账号按钮绿点样式保留注释
 #nav-account .badge-logged {
+  position: absolute; right: -2px; top: -2px; width: 12px; height: 12px;
+  border-radius: 50%; background: #3ddc84; border: 2px solid var(--surface-0);
+}
+*/
+#acct-fab .badge-logged {
   position: absolute; right: -2px; top: -2px; width: 12px; height: 12px;
   border-radius: 50%; background: #3ddc84; border: 2px solid var(--surface-0);
 }
@@ -125,6 +131,7 @@
 .bk-row .bk-time { flex: 1; }
 .bk-row button, .bk-row .log-dl { padding: 5px 12px; font-size: 12px; cursor: pointer; border: 1px solid rgba(0,224,255,.5); background: rgba(0,224,255,.12); color: var(--neon-1); border-radius: 7px; text-decoration: none; white-space: nowrap; }
 .bk-row .log-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-row button.log-del { border-color: rgba(255,138,160,.5); background: rgba(255,138,160,.12); color: #ffd0da; }
 
 /* 分类管理占位浮窗 */
 .placeholder-card { padding: 16px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px dashed var(--line); margin-top: 8px; }
