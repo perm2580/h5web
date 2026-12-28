@@ -9,6 +9,7 @@ wgame - 轻量账号与存档后端
   data/<userID>/save.json          该用户游戏进度
   data/<userID>/hidden.json        该用户首页隐藏的游戏 id
   data/<userID>/backups/*.json     该用户存档备份（保留最近 5 份）
+  data/<userID>/log/*.log          该用户游戏日志（12:00 基准清理，仅游戏加载时检测一次）
   data/sessions.json          登录会话（重启不掉线）
   data/chat.json              聊天室记录
 
@@ -18,9 +19,11 @@ import os
 import re
 import json
 import time
+import stat
 import string
 import signal
 import shutil
+import datetime
 import threading
 import atexit
 import secrets
@@ -52,10 +55,18 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.018"
+FALLBACK_VERSION = "1.019"
 PORT = int(os.environ.get("PORT", "5000"))
 MAX_BACKUPS = 5
 MAX_SAVE_BYTES = 8 * 1024 * 1024
+# 日志存储与清理规则：用户目录下 log/，每天 12:00（默认 UTC+8，可由 LOG_TZ_OFFSET 覆盖）为基准
+LOG_DIR_NAME = "log"
+LOG_TZ_OFFSET = int(os.environ.get("LOG_TZ_OFFSET", "8"))
+LOG_GAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+LOG_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+LOG_FILE_RE = re.compile(r"^[A-Za-z0-9_-]+\.log$")
+LOG_MAX_FILE_BYTES = 1024 * 1024
+LOG_MAX_APPEND_BYTES = 256 * 1024
 
 USER_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
 PWD_CHARS = set(string.ascii_letters + string.digits + string.punctuation)
@@ -151,6 +162,87 @@ def save_all():
                 write_backups(u)
     except Exception as e:
         print("save_all error:", e, flush=True)
+
+
+# ---------------- 用户日志（服务器用户目录 log/） ----------------
+def user_log_dir(username):
+    return os.path.join(user_dir(username), LOG_DIR_NAME)
+
+
+def log_file_path(username, game, session):
+    """文件名严格白名单，禁止路径穿越；格式 <game>-<session>.log。"""
+    if not LOG_GAME_RE.match(game or "") or not LOG_SESSION_RE.match(session or ""):
+        return None
+    return os.path.join(user_log_dir(username), f"{game}-{session}.log")
+
+
+def log_cutoff(now_ts=None):
+    """以每天 12:00 为基准计算过期时间阈值。
+    今天 12:00 之后 -> 返回昨天 12:00 的时间戳；今天 12:00 之前 -> 返回 None（跳过清理）。
+    """
+    tz = datetime.timezone(datetime.timedelta(hours=LOG_TZ_OFFSET))
+    now = datetime.datetime.fromtimestamp(now_ts if now_ts is not None else time.time(), tz)
+    today_noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
+    if now < today_noon:
+        return None
+    return (today_noon - datetime.timedelta(days=1)).timestamp()
+
+
+def cleanup_expired_logs(username, game, now_ts=None):
+    """仅在对应游戏加载时检测一次：满足时间窗口才删除 mtime 早于昨天 12:00 的该游戏日志。
+    无符合条件的文件时不做任何删除；不设后台定时任务，不扫描其他用户目录。
+    """
+    cutoff = log_cutoff(now_ts)
+    if cutoff is None:
+        return {"checked": False, "removed": [], "cutoff": None}
+    d = user_log_dir(username)
+    if not os.path.isdir(d):
+        return {"checked": True, "removed": [], "cutoff": int(cutoff)}
+    prefix = game + "-"
+    removed = []
+    for name in sorted(os.listdir(d)):
+        if not LOG_FILE_RE.match(name) or not name.startswith(prefix):
+            continue
+        p = os.path.join(d, name)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode) or st.st_mtime >= cutoff:
+            continue
+        try:
+            os.remove(p)
+            removed.append(name)
+        except OSError:
+            pass
+    return {"checked": True, "removed": removed, "cutoff": int(cutoff)}
+
+
+def write_log(username, game, session, text):
+    """增量追加用户日志；首次写入头部；单文件达到上限后停止追加。"""
+    p = log_file_path(username, game, session)
+    if not p:
+        return None, "INVALID_SESSION"
+    data = str(text if text is not None else "")
+    raw = data.encode("utf-8")
+    if len(raw) > LOG_MAX_APPEND_BYTES:
+        return None, "TOO_LARGE"
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    existed = os.path.exists(p)
+    size = os.path.getsize(p) if existed else 0
+    if size >= LOG_MAX_FILE_BYTES:
+        return os.path.basename(p), "TRUNCATED"
+    with open(p, "a", encoding="utf-8") as f:
+        if not existed:
+            f.write(f"# {game} log | session={session} | tz=UTC{LOG_TZ_OFFSET:+d} | levels=DEBUG/INFO/WARN/ERROR\n")
+        if raw and size + len(raw) > LOG_MAX_FILE_BYTES:
+            keep = raw[:LOG_MAX_FILE_BYTES - size].decode("utf-8", "ignore")
+            f.write(keep)
+            f.write("\n# 单文件达到 1MB 上限，已停止追加\n")
+            return os.path.basename(p), "TRUNCATED"
+        if raw:
+            f.write(data + ("" if data.endswith("\n") else "\n"))
+    return os.path.basename(p), "OK"
 
 
 # ---------------- 启动加载 ----------------
@@ -279,6 +371,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_attachment(self, name, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _body(self):
         try:
@@ -418,6 +520,35 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"ok": True})
             return self._send({"ok": False, "error": "UNKNOWN_ACTION"})
 
+        if path == "/api/log":
+            user = self._user_by_token(d.get("token"))
+            if not user:
+                return self._send({"ok": False, "error": "未登录"}, 401)
+            game = str(d.get("game", "lc100g"))
+            action = str(d.get("action", "append"))
+            if not LOG_GAME_RE.match(game):
+                return self._send({"ok": False, "error": "游戏标识错误"}, 400)
+            session = str(d.get("session", ""))
+            if action in ("init", "append", "delete") and not LOG_SESSION_RE.match(session):
+                return self._send({"ok": False, "error": "会话标识错误"}, 400)
+            with LOCK:
+                if action == "cleanup":
+                    return self._send({"ok": True, **cleanup_expired_logs(user, game)})
+                if action == "delete":
+                    p = log_file_path(user, game, session)
+                    if p and os.path.isfile(p):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+                    return self._send({"ok": True})
+                if action in ("init", "append"):
+                    name, status = write_log(user, game, session, "" if action == "init" else d.get("text", ""))
+                    if name is None:
+                        return self._send({"ok": False, "error": status}, 400)
+                    return self._send({"ok": True, "file": name, "path": LOG_DIR_NAME + "/" + name, "status": status})
+            return self._send({"ok": False, "error": "UNKNOWN_ACTION"}, 400)
+
         return self._send({"ok": False, "error": "NOT_FOUND"}, 404)
 
     def do_GET(self):
@@ -482,6 +613,42 @@ class Handler(BaseHTTPRequestHandler):
                     msgs = msgs[-50:]
                 return self._send({"ok": True, "messages": msgs})
             return self._send({"ok": False, "error": "UNKNOWN_ACTION"})
+
+        if path == "/api/logs":
+            user = self._user_by_token((qs.get("token") or [self.headers.get("X-Token")])[0])
+            if not user:
+                return self._send({"ok": False, "error": "未登录"}, 401)
+            d = user_log_dir(user)
+            lst = []
+            if os.path.isdir(d):
+                for name in os.listdir(d):
+                    if not LOG_FILE_RE.match(name):
+                        continue
+                    p = os.path.join(d, name)
+                    try:
+                        st = os.stat(p)
+                        if not stat.S_ISREG(st.st_mode):
+                            continue
+                        lst.append({"name": name, "size": st.st_size, "mtime": int(st.st_mtime)})
+                    except OSError:
+                        continue
+            lst.sort(key=lambda x: -x["mtime"])
+            return self._send({"ok": True, "logs": lst[:50], "dir": LOG_DIR_NAME + "/"})
+
+        if path == "/api/log/download":
+            user = self._user_by_token((qs.get("token") or [self.headers.get("X-Token")])[0])
+            if not user:
+                return self._send({"ok": False, "error": "未登录"}, 401)
+            name = (qs.get("name") or [""])[0]
+            if not LOG_FILE_RE.match(name):
+                return self._send({"ok": False, "error": "文件名错误"}, 400)
+            p = os.path.join(user_log_dir(user), name)
+            try:
+                with open(p, "rb") as f:
+                    data = f.read()
+            except OSError:
+                return self._send({"ok": False, "error": "日志不存在"}, 404)
+            return self._send_attachment(name, data)
 
         return self._send({"ok": False, "error": "NOT_FOUND"}, 404)
 
