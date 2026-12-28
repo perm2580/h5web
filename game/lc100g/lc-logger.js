@@ -340,6 +340,8 @@
   function on(node, ev, fn) { (N.on ? N.on.call(node, ev, fn) : node.addEventListener(ev, fn)); }
   function syncUI() {
     var cb = el('lc-log-toggle'), btn = el('lc-log-download'), hint = el('lc-log-hint');
+    var panel = el('lc-settings-panel'), note = panel && panel.querySelector && panel.querySelector('.lc-note');
+    if (note) note.textContent = '已登录时实时写入服务器用户目录 log/，游戏卡住也可从账号中心「日志」下载；未登录仅本机保存。取消勾选自动删除；每天 12:00 后首次进入本游戏清理昨天 12:00 前的过期日志。';
     if (cb) cb.checked = enabled;
     if (btn) btn.disabled = !enabled || !lines.length;
     if (hint) hint.textContent = enabled
