@@ -1,13 +1,16 @@
 /* reset、星空背景、霓虹鼠标跟随层、滚动条与通用排版 */
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* 用 min-height 而非固定 height，padding-bottom 才会真正落在内容之后；
+   否则 box-sizing: border-box 会把底部留白压进视口高度内，固定导航栏遮住页面尾部 */
+html, body { min-height: 100%; }
 body {
   margin: 0;
   color: var(--text);
   background: radial-gradient(1200px 800px at 10% 10%, #101629 0%, var(--bg-0) 40%, var(--bg-1) 100%);
   font-family: var(--font-sans);
   overflow-x: hidden;
-  padding-bottom: calc(var(--nav-h) + var(--safe-bottom));
+  /* 导航栏高度 + 安全区 + 16px 缓冲，避免移动端地址栏/dvh 波动时贴边遮挡 */
+  padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--space-4));
 }
 
 /* 动态星空背景 */

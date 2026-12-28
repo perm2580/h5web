@@ -130,6 +130,32 @@ def is_admin(username):
     return bool(info and info.get("role") == USER_ROLE_ADMIN)
 
 
+def refresh_login_user(username):
+    """登录时按 users.txt 复核一次该账号属性（密码/存档目录/角色）。
+    管理员授权改文件后无需重启容器，重新登录即生效；只更新内存里已有的账号，不动会话与存档。"""
+    if not os.path.exists(USERS_FILE):
+        return
+    try:
+        with open(USERS_FILE, encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split()
+                if len(parts) < 2 or parts[0] != username:
+                    continue
+                d = parts[2] if len(parts) >= 3 and valid_dir(parts[2]) else username
+                role = parts[3] if len(parts) >= 4 and parts[3] == USER_ROLE_ADMIN else USER_ROLE_PLACEHOLDER
+                with LOCK:
+                    if username in USERS:
+                        USERS[username]["password"] = parts[1]
+                        USERS[username]["dir"] = d
+                        USERS[username]["role"] = role
+                return
+    except OSError:
+        pass
+
+
 def category_by_id(cid):
     return next((c for c in CATEGORIES if c.get("id") == cid), None)
 
@@ -481,6 +507,7 @@ class Handler(BaseHTTPRequestHandler):
             # 登录时检查一次账号属性，返回是否管理员；后续写接口按 USERS 中的 role 复核
             username = str(d.get("username", "")).strip()
             password = str(d.get("password", ""))
+            refresh_login_user(username)  # 改 users.txt 后免重启生效
             with LOCK:
                 info = USERS.get(username)
             if not info or info["password"] != password:
