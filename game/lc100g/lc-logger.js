@@ -1,23 +1,30 @@
-/*! 连闯100关 · 本地日志采集与设置面板。
-    必须在 wx-runtime.js / game.js 之前加载：那时 console、localStorage、document 均为浏览器原生实现。
+/*! 连闯100关 · 本地日志采集 + 服务器用户目录实时落盘 + 设置面板。
+    必须在 wx-runtime.js / game.js 之前加载：那时 console、localStorage、document、fetch 均为浏览器原生实现。
     默认关闭；勾选「记录日志」后采集全等级（DEBUG/INFO/WARN/ERROR）日志与错误上下文，
-    仅保存在本机浏览器，可在设置面板点击下载；取消勾选立即删除；每次进入游戏清理更早的日志。
+    已登录时增量写入服务器用户目录 log/<game>-<session>.log（卡住时可从门户账号中心「日志」下载），
+    同时保留本机浏览器副本与下载按钮兜底；取消勾选立即删除本地与服务器本会话日志。
+    过期清理：每日 12:00（UTC+8，可由服务端 LOG_TZ_OFFSET 覆盖）之后，仅在本游戏加载时检测一次，
+    删除该用户 log/ 下修改时间早于昨天 12:00 的本游戏日志；无符合条件文件则跳过。
     内部存储路径：localStorage["lc100g:log:session:<sessionId>"]，开关：localStorage["lc100g:log:enabled"]。 */
 (function () {
   'use strict';
   var WIN = window, DOC = document;
   var N = WIN.__LCN__ || {};
-  // 引擎启动后会替换 window.localStorage / console 方法，这里只使用启动时保存的原生引用
+  // 引擎启动后会替换 window.localStorage / console / fetch，这里只使用启动时保存的原生引用
   var store = N.store || WIN.localStorage;
   var storeProto = N.storeProto || (store && Object.getPrototypeOf(store));
+  var nativeFetch = WIN.fetch && WIN.fetch.bind(WIN);
   var getItem = function (k) { try { return storeProto ? storeProto.getItem.call(store, k) : store.getItem(k); } catch (e) { return null; } };
   var setItem = function (k, v) { try { if (storeProto) storeProto.setItem.call(store, k, v); else store.setItem(k, v); } catch (e) {} };
   var removeItem = function (k) { try { if (storeProto) storeProto.removeItem.call(store, k); else store.removeItem(k); } catch (e) {} };
 
+  var GAME = 'lc100g';
   var KEY_ENABLED = 'lc100g:log:enabled';
   var KEY_PREFIX = 'lc100g:log:session:';
   var MAX_LINES = 2500;
   var MAX_BYTES = 900 * 1024;
+  var UPLOAD_CHUNK = 16 * 1024;
+  var UPLOAD_INTERVAL = 1000;
   var LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
   var sessionId = '';
   var enabled = getItem(KEY_ENABLED) === '1';
@@ -25,6 +32,13 @@
   var bytes = 0;
   var pendingFlush = false;
   var opened = false;
+  var pendingText = '';
+  var serverReady = false;
+  var serverPath = '';
+  var cleanupDone = false;
+  var initPending = false;
+  var uploadTimer = null;
+  var uploadFail = 0;
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function stamp() {
@@ -43,8 +57,41 @@
     return fileStamp() + '-' + r;
   }
   function sessionKey() { return KEY_PREFIX + sessionId; }
+  function serverFileName() { return GAME + '-' + sessionId + '.log'; }
 
-  // 进入游戏时删除更早的日志，只保留本次会话（保留用户的开关偏好）
+  // 同源门户登录令牌：iframe 与门户共享 localStorage，未登录时仅本地保存
+  function token() {
+    try {
+      var p = N.parentWin;
+      if (p && p !== WIN && p.document && p.document.defaultView) {
+        var t = p.localStorage && p.localStorage.getItem('h5_token');
+        if (t) return t;
+      }
+    } catch (e) {}
+    try { return getItem('h5_token') || ''; } catch (e) { return ''; }
+  }
+  // 服务器请求全部静默失败，绝不写 console（避免与日志采集递归）
+  function postLog(body, cb) {
+    var tk = token();
+    if (!nativeFetch || !tk) return;
+    try {
+      nativeFetch('/api/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: tk, game: GAME, session: body.session || sessionId,
+          action: body.action, text: body.text
+        }),
+        credentials: 'same-origin',
+        keepalive: true
+      }).then(function (r) { return r && r.ok ? r.json() : null; }).then(function (r) {
+        if (cb) cb(r);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  // 进入游戏时清理本地更早的日志，只保留本次会话（保留用户的开关偏好）
+  // 服务器侧历史日志由 12:00 基准规则清理，不在每次进入游戏时删除
   function resetSession() {
     try {
       var keys = [];
@@ -58,8 +105,48 @@
     lines = [];
     bytes = 0;
     pendingFlush = false;
+    pendingText = '';
+    serverReady = false;
+    serverPath = '';
+    cleanupDone = false;
+    initPending = false;
+    uploadFail = 0;
     WIN.__LC_LOG_SESSION__ = sessionId;
     WIN.__LC_LOG_PATH__ = sessionKey();
+    // 过期清理与日志开关独立：只要已登录，本游戏加载时都会检测一次
+    if (enabled && token()) initServerSession();
+    cleanupExpiredOnce();
+  }
+
+  function initServerSession() {
+    if (initPending || serverReady) return;
+    initPending = true;
+    postLog({ action: 'init' }, function (r) {
+      initPending = false;
+      if (!r || !r.ok) return;
+      serverReady = true;
+      serverPath = r.path || ('log/' + serverFileName());
+      if (r.status === 'TRUNCATED') {
+        appendLocal('WARN', 'logger', '服务器日志文件已达到 1MB 上限，停止追加');
+      }
+      syncUI();
+      flushUpload(true);
+    });
+  }
+
+  // 仅本游戏加载时检测一次服务器过期日志；无符合条件文件由后端跳过
+  function cleanupExpiredOnce() {
+    if (cleanupDone || !token()) return;
+    cleanupDone = true;
+    postLog({ action: 'cleanup' }, function (r) {
+      if (!r || !r.ok) return;
+      if (r.checked) {
+        appendLocal('INFO', 'logger.cleanup',
+          '服务器过期日志检测完成，删除 ' + (r.removed ? r.removed.length : 0) + ' 个文件，cutoff=' + r.cutoff);
+      } else {
+        appendLocal('INFO', 'logger.cleanup', '当前时间未到 12:00，跳过服务器过期日志清理');
+      }
+    });
   }
   resetSession();
 
@@ -116,7 +203,9 @@
       return '{' + out.join(', ') + '}';
     } catch (e) { return '[Unserializable]'; }
   }
-  function append(level, tag, detail, ctx) {
+
+  // 仅写本地缓冲，不触发服务器上报（用于服务器清理结果等元信息，避免递归循环）
+  function appendLocal(level, tag, detail, ctx) {
     if (!enabled) return;
     var text = stamp() + ' [' + level + '] [' + tag + '] ' + detail;
     if (ctx) text += '\n    CTX ' + JSON.stringify(ctx);
@@ -130,6 +219,37 @@
     lines.push(text);
     bytes += size;
     scheduleFlush(level === 'ERROR' || level === 'WARN');
+    return text;
+  }
+  function flushUpload(immediate) {
+    if (!enabled || !serverReady || !token()) return;
+    if (!pendingText) return;
+    if (!immediate && pendingText.length < UPLOAD_CHUNK) {
+      if (!uploadTimer) uploadTimer = setTimeout(function () { uploadTimer = null; flushUpload(true); }, UPLOAD_INTERVAL);
+      return;
+    }
+    if (uploadTimer) { clearTimeout(uploadTimer); uploadTimer = null; }
+    var chunk = pendingText;
+    pendingText = '';
+    postLog({ action: 'append', text: chunk }, function (r) {
+      if (!r || !r.ok) {
+        pendingText = chunk + pendingText;
+        if (pendingText.length > MAX_BYTES) pendingText = pendingText.slice(-MAX_BYTES);
+        if (uploadFail < 3) {
+          uploadFail++;
+          setTimeout(function () { flushUpload(true); }, 3000);
+        }
+      } else {
+        uploadFail = 0;
+      }
+    });
+  }
+  function append(level, tag, detail, ctx) {
+    var text = appendLocal(level, tag, detail, ctx);
+    if (!text) return;
+    pendingText += text + '\n';
+    if (!serverReady && enabled && token()) initServerSession();
+    flushUpload(level === 'ERROR' || level === 'WARN');
   }
 
   // 记录全部等级日志（console.debug/info/log/warn/error）
@@ -161,13 +281,13 @@
     append('ERROR', 'window.onerror',
       'msg=' + msg + (file ? ' file=' + file + ':' + line + ':' + col : '') +
       (src ? ' resource=' + src : '') + (stack ? '\n' + stack : ''), context());
-    scheduleFlush(true);
+    flushUpload(true);
   }
   function onReject(e) {
     if (!enabled) return;
     var r = e && e.reason;
     append('ERROR', 'unhandledrejection', stringify(r, 0), context());
-    scheduleFlush(true);
+    flushUpload(true);
   }
   WIN.addEventListener('error', onError, true);
   WIN.addEventListener('unhandledrejection', onReject, true);
@@ -178,14 +298,14 @@
   };
   WIN.__LC_LOG_ENABLED__ = function () { return enabled; };
   WIN.__LC_LOG_SESSION_ID__ = function () { return sessionId; };
-  WIN.__LC_LOG_PATH__ = sessionKey();
+  WIN.__LC_LOG_PATH__ = serverPath || sessionKey();
   WIN.__LC_LOG_TEXT__ = function () {
-    var head = 'lc100g 日志 | 会话=' + sessionId + ' | 路径=' + sessionKey() +
+    var head = 'lc100g 日志 | 会话=' + sessionId + ' | 服务器路径=' + (serverPath || ('log/' + serverFileName())) +
       ' | 等级=全部(DEBUG/INFO/WARN/ERROR) | 行数=' + lines.length + '\n' + '='.repeat(60) + '\n';
     return head + lines.join('\n') + '\n';
   };
   WIN.__LC_LOG_CLEAR__ = function () {
-    lines = []; bytes = 0; pendingFlush = false;
+    lines = []; bytes = 0; pendingFlush = false; pendingText = '';
     try {
       var keys = [];
       for (var i = 0; i < store.length; i++) {
@@ -200,11 +320,17 @@
     enabled = !!next;
     setItem(KEY_ENABLED, enabled ? '1' : '0');
     if (!enabled) {
-      // 去掉勾选：立即删除全部日志，仅保留开关偏好
+      // 去掉勾选：立即删除本地与服务器本会话日志，仅保留开关偏好
+      var sid = sessionId;
       WIN.__LC_LOG_CLEAR__();
+      serverReady = false;
+      serverPath = '';
+      if (uploadTimer) { clearTimeout(uploadTimer); uploadTimer = null; }
+      postLog({ action: 'delete', session: sid });
     } else {
-      append('INFO', 'logger', '日志采集已开启，等级=全部，内部路径=' + sessionKey(), context());
-      scheduleFlush(true);
+      append('INFO', 'logger', '日志采集已开启，等级=全部，服务器路径=' + (serverPath || ('log/' + serverFileName())), context());
+      if (token()) cleanupExpiredOnce();
+      flushUpload(true);
     }
     syncUI();
   }
@@ -217,7 +343,8 @@
     if (cb) cb.checked = enabled;
     if (btn) btn.disabled = !enabled || !lines.length;
     if (hint) hint.textContent = enabled
-      ? '正在记录全部等级日志 · 本次 ' + lines.length + ' 行 · 路径 ' + sessionKey()
+      ? '正在记录全部等级日志 · 本次 ' + lines.length + ' 行 · ' +
+        (token() ? '服务器 ' + (serverPath || ('log/' + serverFileName())) : '未登录，仅本机保存')
       : '日志未开启 · 勾选后开始记录，取消勾选自动删除';
   }
   function download() {
@@ -237,10 +364,10 @@
       a.click();
       setTimeout(function () { try { revokeUrl(url); } catch (e) {} try { a.remove(); } catch (e) {} }, 1000);
       append('INFO', 'logger', '已下载日志：' + a.download + '（' + lines.length + ' 行）');
-      scheduleFlush(true);
+      flushUpload(true);
     } catch (e) {
       append('ERROR', 'logger.download', stringify(e, 0));
-      scheduleFlush(true);
+      flushUpload(true);
     }
   }
   function openSettings() {
@@ -273,5 +400,5 @@
     if (!bind()) return;
   }, 300);
   bind();
-  append('INFO', 'logger', '会话启动，内部路径=' + sessionKey() + '，开关=' + (enabled ? '开' : '关'));
+  append('INFO', 'logger', '会话启动，服务器路径=' + serverFileName() + '，开关=' + (enabled ? '开' : '关'));
 })();
