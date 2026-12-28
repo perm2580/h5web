@@ -50,10 +50,10 @@ export function askSaveDecision(localCount, cloudCount) {
       addOpt('⬇ 使用云端存档', '把账号进度恢复到本机（推荐）', 'cloud', true);
     } else {
       $('#dm-title').textContent = '本机和云端都有存档';
-      $('#dm-desc').textContent = '请选择如何处理。合并会保留两边各自的存档项；同一项两边都有的，以本机为准。';
-      addOpt('🔀 合并两边存档', '各自进度都保留，冲突取本机（推荐）', 'merge', true);
+      $('#dm-desc').textContent = '登录账号以云端存档为准。选择云端覆盖会先清空本机存档，再写入账号里的进度；本机进度不会合并上传。';
+      addOpt('⬇ 用云端覆盖本机', '清空本机进度，以账号里的存档为准（推荐）', 'cloud', true);
       addOpt('⬆ 用本机覆盖云端', '丢弃账号里的进度，以本机为准', 'local', false);
-      addOpt('⬇ 用云端覆盖本机', '丢弃本机进度，以账号为准', 'cloud', false);
+      addOpt('⏭ 暂不同步', '两边都不改动，稍后可在账号中心手动选择', 'none', false);
     }
     mask.classList.add('show');
   });
@@ -74,6 +74,7 @@ export async function pushSave(silent = false) {
   }
 }
 
+// 「⬇ 从云端恢复」严格为覆盖语义：applySave 先清空所有非管理键，再写入云端存档，绝不合并
 export async function pullSave(silent = false) {
   if (!isLogged()) return;
   try {
@@ -81,7 +82,9 @@ export async function pullSave(silent = false) {
     if (r.ok) {
       applySave(r.data);
       store.setLocal(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
-      if (!silent) toast('已从云端恢复进度 ✓', 'success');
+      renderSaveList();
+      emit('save:restored');
+      if (!silent) toast('已清空本地存档并用云端覆盖 ✓', 'success');
     } else if (!silent) {
       toast('恢复失败：' + (r.error || '未知错误'), 'error');
     }
@@ -129,7 +132,8 @@ async function resolveDecision(decision, localData, cloudData, username) {
   if (decision === 'upload' || decision === 'local') applySave(localData);
   else if (decision === 'merge') applySave(mergeSaves(cloudData, localData));
   else if (decision === 'cloud') applySave(cloudData);
-  await pushSave(true);
+  // 云端覆盖本机后不再回传，避免把刚恢复的本地数据重新写回云端
+  if (decision !== 'cloud') await pushSave(true);
   // startSync(); // 定时自动上传已停用
   renderSaveList();
   emit('save:changed');

@@ -397,19 +397,24 @@
   WIN.__LC_OPEN_SETTINGS__ = openSettings;
   WIN.__LC_CLOSE_SETTINGS__ = closeSettings;
 
+  var bound = false;
   function bind() {
+    if (bound) return true;
     var cb = el('lc-log-toggle'), btn = el('lc-log-download'), close = el('lc-settings-close'), panel = el('lc-settings-panel');
     if (!cb || !btn || !panel) return false;
     on(cb, 'change', function () { setEnabled(cb.checked); });
     on(btn, 'click', download);
     on(close, 'click', closeSettings);
     on(panel, 'click', function (e) { if (e && e.target === panel) closeSettings(); });
+    bound = true;
     syncUI();
     return true;
   }
+  // 面板为静态 DOM，只绑定一次；原先每 300ms 重复绑定会累积 change 监听器，
+  // 勾一次开关就触发数十次 setEnabled（日志里出现成片「日志采集已开启」并重复上报）。
   setInterval(function () {
     if (opened) syncUI();
-    if (!bind()) return;
+    if (!bound) bind();
   }, 300);
   bind();
   append('INFO', 'logger', '会话启动，服务器路径=' + serverFileName() + '，开关=' + (enabled ? '开' : '关'));

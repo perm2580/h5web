@@ -670,6 +670,30 @@
     }
     // 主页齿轮「设置」按钮：原 setUI 位于缺失的 homeActivity 分包，点击后无任何反应，
     // 这里接管其 clickEvents 并直接打开原生设置面板（含日志开关与下载）。
+    // 体力奖励：restoreEnergyUI 所在分包缺失，弹窗内「看广告」按钮的 success 回调随之丢失，
+    // 之前只弹模拟广告却发空回调（广告能出但体力不涨）。这里按游戏自身数值体系补发体力：
+    // gg.Value 值类型 104=energy、58=replyMaxEnergy，update(..., null, true) 为设置绝对值。
+    var ENERGY_TYPE = 104, ENERGY_MAX_TYPE = 58;
+    function grantRestoreEnergy() {
+      try {
+        var V = WIN.gg && WIN.gg.Value, R = WIN.rd;
+        if (!V || typeof V.getCount !== 'function' || typeof V.update !== 'function') return false;
+        var cur = Number(V.getCount(ENERGY_TYPE)) || 0;
+        var max = Number(V.getCount(ENERGY_MAX_TYPE)) || 0;
+        var add = max > 0 ? Math.min(Math.max(0, max - cur), 10) : 5;
+        if (add <= 0) {
+          try { R.UI && R.UI.showTipMessage && R.UI.showTipMessage('体力已满'); } catch (e) {}
+          log('INFO', 'restoreEnergy', '体力已满，无需发放');
+          return false;
+        }
+        V.update([{ valueType: ENERGY_TYPE, count: cur + add }], null, true);
+        try { R.Event && R.Event.emit && R.Event.emit('FORCE_UPDATE_PROP', ENERGY_TYPE); } catch (e) {}
+        try { R.UI && R.UI.showTipMessage && R.UI.showTipMessage('体力 +' + add); } catch (e) {}
+        log('INFO', 'restoreEnergy', '发放体力 +' + add + '（' + cur + '→' +
+          Number(V.getCount(ENERGY_TYPE)) + '，上限=' + max + '）');
+        return true;
+      } catch (e) { log('ERROR', 'restoreEnergy', String(e)); return false; }
+    }
     function hookSetBtn(home) {
       var btn = findChild(home, 'setBtn', 0);
       if (!btn || btn.__lcSettingsHooked) return;
@@ -714,13 +738,24 @@
           }
           if (name === RESTORE_ENERGY) {
             // 恢复体力弹窗同样位于缺失的 homeActivity 分包：不让它卡「载入中」，
-            // 改走本地模拟激励广告（奖励回调由业务侧 rd.Ads.showRewardAd 触发）
+            // 改走本地模拟激励广告；看完由 success 真正写入体力数值（原来传的是空回调）。
             log('INFO', 'restoreEnergy', '拦截缺失的 restoreEnergyUI 弹窗，改走本地模拟激励广告');
             try {
-              if (WIN.rd && WIN.rd.Ads && WIN.rd.Ads.showRewardAd) {
-                WIN.rd.Ads.showRewardAd({ success: function () {}, fail: function () {} }, 'restoreEnergy');
+              var V = WIN.gg && WIN.gg.Value;
+              var cur = V && typeof V.getCount === 'function' ? Number(V.getCount(ENERGY_TYPE)) || 0 : 0;
+              var max = V && typeof V.getCount === 'function' ? Number(V.getCount(ENERGY_MAX_TYPE)) || 0 : 0;
+              if (max > 0 && cur >= max) {
+                try { WIN.rd.UI && WIN.rd.UI.showTipMessage && WIN.rd.UI.showTipMessage('体力已满'); } catch (e) {}
+                log('INFO', 'restoreEnergy', '体力已满，跳过广告');
+                return Promise.resolve(null);
               }
-            } catch (e) {}
+              if (WIN.rd && WIN.rd.Ads && WIN.rd.Ads.showRewardAd) {
+                WIN.rd.Ads.showRewardAd({
+                  success: function () { grantRestoreEnergy(); },
+                  fail: function () { log('INFO', 'restoreEnergy', '放弃激励，不发放体力'); }
+                }, 'restoreEnergy');
+              }
+            } catch (e) { log('ERROR', 'restoreEnergy', String(e)); }
             return Promise.resolve(null);
           }
           if (name === LOADING) { shownAt = Date.now(); log('INFO', 'loadingUI', 'showDialog(LOADING)'); }

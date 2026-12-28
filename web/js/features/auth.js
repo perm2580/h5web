@@ -83,6 +83,15 @@ async function submitAuth() {
       { username: u, password: p }, { noAuth: true });
     if (r.ok && r.token) {
       $('#acct-pass').value = '';
+      // 账号切换隔离：上次登录账号与本次不同时，先清空本机游戏存档，
+      // 避免旧账号进度参与登录决策「合并」并被回传污染新账号云端存档。
+      // 退出后未登录期间产生的本地进度仅在与上次账号相同（或从未登录过）时保留。
+      const lastUser = store.getLocal(STORAGE_KEYS.LAST_USER) || '';
+      if (lastUser && lastUser !== r.username) {
+        store.clearLocalExcept();
+        toast('已切换账号，本机旧存档已清空', 'success');
+      }
+      store.setLocal(STORAGE_KEYS.LAST_USER, r.username);
       setAuth(r.username, r.token);
       state.isAdmin = !!r.isAdmin;
       applyAdminUI();
@@ -104,6 +113,8 @@ async function submitAuth() {
 export async function doLogout() {
   // 退出前把当前存档上传一次，避免最后几秒的进度丢失
   if (isLogged()) {
+    // 记录本次登录账号，供下次登录时判断是否发生账号切换（兼容升级前的旧数据卷）
+    if (state.user) store.setLocal(STORAGE_KEYS.LAST_USER, state.user);
     try { await api('POST', '/api/save', { data: store.allLocalEntries() }); } catch (err) {}
     try { await api('POST', '/api/logout', {}); } catch (err) {}
   }

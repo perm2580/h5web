@@ -2,6 +2,7 @@
 export const STORAGE_KEYS = {
   TOKEN: 'h5_token',
   USER: 'h5_user',
+  LAST_USER: 'h5_last_user',
   LAST_SYNC: 'h5_last_sync',
   PLAYED_HISTORY: 'played_history',
   CHAT_USERNAME: 'chat_username',
