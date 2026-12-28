@@ -41,7 +41,7 @@ function initAmbient() {
     }
   };
   document.addEventListener('fullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement));
-  document.addEventListener('webkitfullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.webkitFullscreenElement));
+  document.addEventListener('webkitfullscreenchange', () => document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement));
   $('#nav-fullscreen').addEventListener('click', toggleFullscreen);
 
   // 移动端下拉刷新
