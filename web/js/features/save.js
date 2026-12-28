@@ -20,8 +20,10 @@ export function applySave(data) {
   });
 }
 
-export function mergeSaves(cloud, local) {
-  return Object.assign({}, cloud || {}, local || {});
+// 键级互补合并：两边独有的项都保留，同名项按 prefer 指定的一方优先
+export function mergeSaves(cloud, local, prefer = 'local') {
+  const c = cloud || {}, l = local || {};
+  return prefer === 'cloud' ? Object.assign({}, l, c) : Object.assign({}, c, l);
 }
 
 export function askSaveDecision(localCount, cloudCount) {
@@ -39,30 +41,31 @@ export function askSaveDecision(localCount, cloudCount) {
       opts.appendChild(b);
     };
 
-    if (localCount > 0 && cloudCount === 0) {
+    const prev = store.getLocal(STORAGE_KEYS.PREV_USER) || '';
+    const switchTip = prev ? `检测到账号切换（原 ${prev}）。` : '';
+    if (cloudCount === 0) {
       $('#dm-title').textContent = '发现本机存档';
-      $('#dm-desc').textContent = '云端还是空的，检测到本机有游戏进度。建议上传，之后换任何设备登录本账号都能继续玩。';
-      addOpt('⬆ 上传本机存档', '把当前进度保存到账号（推荐）', 'upload', true);
-      addOpt('⏭ 暂不上传', '保留本机进度，不写入账号', 'none', false);
-    } else if (localCount === 0 && cloudCount > 0) {
-      $('#dm-title').textContent = '恢复云端存档';
-      $('#dm-desc').textContent = '本机没有存档，将直接使用账号里的进度。';
-      addOpt('⬇ 使用云端存档', '把账号进度恢复到本机（推荐）', 'cloud', true);
+      $('#dm-desc').textContent = switchTip + '云端还是空的，检测到本机有游戏进度。';
+      addOpt('⬆ 上传本机存档', '本地已有的覆盖云端，云端没有的项保留（推荐）', 'upload', true);
+      addOpt('⏭ 暂不同步', '保留本机进度，不写入账号', 'none', false);
     } else {
-      $('#dm-title').textContent = '本机和云端都有存档';
-      $('#dm-desc').textContent = '登录账号以云端存档为准。选择云端覆盖会先清空本机存档，再写入账号里的进度；本机进度不会合并上传。';
-      addOpt('⬇ 用云端覆盖本机', '清空本机进度，以账号里的存档为准（推荐）', 'cloud', true);
-      addOpt('⬆ 用本机覆盖云端', '丢弃账号里的进度，以本机为准', 'local', false);
+      $('#dm-title').textContent = '存档处理';
+      $('#dm-desc').textContent = switchTip +
+        '三个选项都是「有的没的互相补充」，区别只在同名项以谁为准、以及是否写入云端；不会自动合并。';
+      addOpt('⬇ 下载云端存档', '以云端为准覆盖同名项，本地独有项保留；不改云端（推荐）', 'cloud', true);
+      addOpt('🔀 合并两边存档', '双方独有项互相补充，同名项以本机为准；只在本机合并，不上传云端', 'merge', false);
+      addOpt('⬆ 上传本机存档', '以本机为准覆盖云端同名项，云端独有项保留；本机不变', 'upload', false);
       addOpt('⏭ 暂不同步', '两边都不改动，稍后可在账号中心手动选择', 'none', false);
     }
     mask.classList.add('show');
   });
 }
 
-export async function pushSave(silent = false) {
+export async function pushSave(silent = false, data) {
   if (!isLogged() || state.syncPaused) return;
   try {
-    const r = await api('POST', '/api/save', { data: collectSave() });
+    const payload = data === undefined ? collectSave() : data;
+    const r = await api('POST', '/api/save', { data: payload });
     if (r.ok) {
       store.setLocal(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
       if (!silent) toast('进度已上传 ✓', 'success');
@@ -74,17 +77,30 @@ export async function pushSave(silent = false) {
   }
 }
 
-// 「⬇ 从云端恢复」严格为覆盖语义：applySave 先清空所有非管理键，再写入云端存档，绝不合并
+// 上传 = 本地已有的覆盖云端同名项，云端独有项保留（键级互补，不做整体替换）
+export async function uploadComplement(silent = false) {
+  if (!isLogged() || state.syncPaused) return;
+  try {
+    const r = await api('GET', '/api/save');
+    const cloud = r.ok && r.data && typeof r.data === 'object' ? r.data : {};
+    await pushSave(silent, mergeSaves(cloud, collectSave(), 'local'));
+  } catch (err) {
+    if (!silent) toast('上传失败：网络错误', 'error');
+  }
+}
+
+// 「⬇ 下载云端存档」：清空本机非管理键后写入并集（云端同名优先，本机独有项保留），不回传云端
 export async function pullSave(silent = false) {
   if (!isLogged()) return;
   try {
     const r = await api('GET', '/api/save');
     if (r.ok) {
-      applySave(r.data);
+      const cloud = r.data && typeof r.data === 'object' ? r.data : {};
+      applySave(mergeSaves(cloud, collectSave(), 'cloud'));
       store.setLocal(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
       renderSaveList();
       emit('save:restored');
-      if (!silent) toast('已清空本地存档并用云端覆盖 ✓', 'success');
+      if (!silent) toast('已下载云端存档，本地独有项已保留 ✓', 'success');
     } else if (!silent) {
       toast('恢复失败：' + (r.error || '未知错误'), 'error');
     }
@@ -114,28 +130,33 @@ export function setSyncPaused(v) {
 async function decideAndApply(localData, cloudData) {
   const localCount = Object.keys(localData).length;
   const cloudCount = Object.keys(cloudData).length;
-  let decision = 'both-empty';
-  if (localCount > 0 && cloudCount > 0) decision = await askSaveDecision(localCount, cloudCount);
-  else if (localCount > 0 && cloudCount === 0) decision = await askSaveDecision(localCount, cloudCount);
-  else if (localCount === 0 && cloudCount > 0) decision = 'cloud';
-  return decision;
+  if (!localCount && !cloudCount) return 'both-empty';
+  // 任一边有存档都提示一次，由用户选择，绝不自动合并
+  return await askSaveDecision(localCount, cloudCount);
 }
 
 async function resolveDecision(decision, localData, cloudData, username) {
   store.removeSession(SESSION_KEYS.DECISION_PENDING);
   setSyncPaused(false);
-  if (decision === 'none') {
+  if (decision === 'none' || decision === 'both-empty') {
     renderSaveList();
-    toast(`已登录：${username}（未同步，可在账号中心手动上传）`);
+    toast(`已登录：${username}（未同步，可在账号中心手动操作）`);
     return;
   }
-  if (decision === 'upload' || decision === 'local') applySave(localData);
-  else if (decision === 'merge') applySave(mergeSaves(cloudData, localData));
-  else if (decision === 'cloud') applySave(cloudData);
-  // 云端覆盖本机后不再回传，避免把刚恢复的本地数据重新写回云端
-  if (decision !== 'cloud') await pushSave(true);
+  if (decision === 'cloud') {
+    // 下载：云端同名优先 + 本机独有保留，只写本机
+    applySave(mergeSaves(cloudData, localData, 'cloud'));
+    renderSaveList();
+    emit('save:restored');
+  } else if (decision === 'merge') {
+    // 合并：本机同名优先 + 云端独有保留，只写本机，不上传云端
+    applySave(mergeSaves(cloudData, localData, 'local'));
+    renderSaveList();
+  } else if (decision === 'upload' || decision === 'local') {
+    // 上传：本机同名优先 + 云端独有保留，只写云端，本机不变
+    await pushSave(true, mergeSaves(cloudData, localData, 'local'));
+  }
   // startSync(); // 定时自动上传已停用
-  renderSaveList();
   emit('save:changed');
   toast(`已登录：${username}`);
 }
@@ -239,7 +260,7 @@ export function initSave() {
   on('auth:logout', () => { stopSync(); setSyncPaused(false); });
   // 存档仅退出游戏时自动上传，其余由账号中心「立即上传」手动触发
   // on('save:changed', () => { pushSave(true); }); // 原自动上传已注释
-  on('game:exit', () => { pushSave(true); });
+  on('game:exit', () => { uploadComplement(true); });
   on('save:restore', () => { pullSave(false).then(() => emit('save:changed')); });
   on('center:open', renderSaveList);
 
