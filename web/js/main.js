@@ -34,7 +34,7 @@ function initAmbient() {
       if (!document.fullscreenElement) {
         (root.requestFullscreen || root.webkitRequestFullscreen || function () {}).call(root);
       } else {
-        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(root);
+        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
       }
     } catch (err) {
       toast('当前浏览器不支持全屏', 'error');
