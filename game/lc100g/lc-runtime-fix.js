@@ -732,7 +732,7 @@
           return oClear.apply(this, arguments);
         };
       }
-      // 全链路追踪：仅日志开启时写入，关闭时 __LC_LOG__ 直接返回，几乎零开销
+      // 低频链路追踪：仅日志开启时写入，关闭时 __LC_LOG__ 直接返回
       function trace(obj, key, tag) {
         if (!obj || typeof obj[key] !== 'function') return;
         var o = obj[key];
@@ -750,8 +750,44 @@
           return r;
         };
       }
-      if (rd.Asset) trace(rd.Asset, 'loadPrefab', 'Asset.loadPrefab');
-      if (rd.Bundle) { trace(rd.Bundle, 'loadBundle', 'Bundle.load'); trace(rd.Bundle, 'removeBundle', 'Bundle.remove'); }
+      // 高频热路径（Asset.loadPrefab / Bundle.loadBundle）内网离线定制：
+      // 日志关闭时直接调用原函数，不挂任何 then 回调；开启时只做 5 秒汇总，不逐条打 DEBUG。
+      // 错误由 logger 的全局 console.error / onerror 捕获，热路径不额外挂 rejection 链。
+      var hot = { prefab: 0, hit: 0, bundle: 0 };
+      setInterval(function () {
+        if (!hot.prefab && !hot.bundle) return;
+        if (WIN.__LC_LOG_ENABLED__ && WIN.__LC_LOG_ENABLED__()) {
+          log('INFO', 'hotpath', '5s 汇总: loadPrefab=' + hot.prefab + '(同步命中=' + hot.hit +
+            '), loadBundle=' + hot.bundle);
+        }
+        hot.prefab = hot.hit = hot.bundle = 0;
+      }, 5000);
+      if (rd.Asset && typeof rd.Asset.loadPrefab === 'function' && typeof rd.Asset.getAsset === 'function') {
+        var oLoadPrefab = rd.Asset.loadPrefab;
+        rd.Asset.loadPrefab = function (path) {
+          // 同步缓存短路：_assetCacheMap 的键是去掉 bundle: 前缀后的路径，命中直接返回，
+          // 跳过 getBundleByType + _loadAsset 异步链，减少战斗事件里的微任务排队。
+          var key = String(path == null ? '' : path);
+          var ci = key.indexOf(':');
+          if (ci >= 0) key = key.slice(ci + 1);
+          var cached = null;
+          try { cached = rd.Asset.getAsset(key); } catch (e) {}
+          if (cached && cached.isValid !== false) {
+            if (WIN.__LC_LOG_ENABLED__ && WIN.__LC_LOG_ENABLED__()) { hot.prefab++; hot.hit++; }
+            return Promise.resolve(cached);
+          }
+          if (WIN.__LC_LOG_ENABLED__ && WIN.__LC_LOG_ENABLED__()) hot.prefab++;
+          return oLoadPrefab.apply(this, arguments);
+        };
+      }
+      if (rd.Bundle && typeof rd.Bundle.loadBundle === 'function') {
+        var oLoadBundle = rd.Bundle.loadBundle;
+        rd.Bundle.loadBundle = function () {
+          if (WIN.__LC_LOG_ENABLED__ && WIN.__LC_LOG_ENABLED__()) hot.bundle++;
+          return oLoadBundle.apply(this, arguments);
+        };
+      }
+      if (rd.Bundle) trace(rd.Bundle, 'removeBundle', 'Bundle.remove');
       if (WIN.gg && WIN.gg.Game) {
         trace(WIN.gg.Game, 'createScene', 'Game.createScene');
         trace(WIN.gg.Game, 'unloadAssets', 'Game.unloadAssets');
@@ -939,5 +975,50 @@
     }
     setInterval(syncUI, 300);
     syncUI();
+  })();
+
+  // 6) 战斗高频预制体预热池扩容（内网内存预算内，以内存换帧稳定）。
+  //    沿用游戏自带 rd.Pool，只调整预实例化数量与补预热类型，不改对象池与业务链路。
+  //    soldierHit 5→24、weaponPiece 5→12；进关预加载后补 6 类伤害跳字各 8 个。
+  (function () {
+    'use strict';
+    var WIN = window, done = false;
+    var WARM = {
+      'prefab/common/soldierHit': 24,
+      'prefab/item/weaponPiece': 12
+    };
+    var LABELS = [
+      'damageLabel', 'damageLabel2', 'effectLabel',
+      'damageCritLabel', 'damageCritLabel2', 'damagePlayerLabel'
+    ];
+    var LABEL_COUNT = 8;
+    function install() {
+      var G = WIN.gg && WIN.gg.Game;
+      var P = G && G.prototype;
+      if (done || !P || typeof P.loadAndPoolPrefab !== 'function') return;
+      done = true;
+      var oPool = P.loadAndPoolPrefab;
+      P.loadAndPoolPrefab = function (path, count, bundle) {
+        var want = WARM[path];
+        if (want && want > count) count = want;
+        return oPool.call(this, path, count, bundle);
+      };
+      if (typeof P._preloadAllModules === 'function') {
+        var oAll = P._preloadAllModules;
+        P._preloadAllModules = function () {
+          var self = this, r = oAll.apply(this, arguments);
+          return Promise.resolve(r).then(function (res) {
+            try {
+              return Promise.all(LABELS.map(function (n) {
+                return oPool.call(self, 'prefab/label/' + n, LABEL_COUNT);
+              })).then(function () { return res; }, function () { return res; });
+            } catch (e) { return res; }
+          });
+        };
+      }
+      if (WIN.__LC_LOG__) WIN.__LC_LOG__('INFO', 'warmup', '预热池扩容: soldierHit=24 weaponPiece=12 跳字6类×8');
+    }
+    setInterval(install, 200);
+    install();
   })();
 })();
