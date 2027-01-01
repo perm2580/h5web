@@ -152,7 +152,8 @@
   };
   window.__LC_OFFLINE_GUARD__();
   var dpr = Math.min(window.devicePixelRatio || 1, 3);
-  var viewport = { width: Math.max(320, window.innerWidth || 375), height: Math.max(480, window.innerHeight || 667) };
+  var _vp0 = window.__LC_VIEWPORT__;
+  var viewport = { width: Math.round(_vp0 ? _vp0.vw : (window.innerWidth || 375)), height: Math.round(_vp0 ? _vp0.vh : (window.innerHeight || 667)) };
 
   window.GameGlobal = window;
   var canvas = document.getElementById('game-canvas') || document.createElement('canvas');
@@ -401,19 +402,29 @@
   });
 
   function systemInfo() {
+    var vp = window.__LC_VIEWPORT__;
+    var w = vp ? vp.vw : (window.innerWidth || viewport.width);
+    var h = vp ? vp.vh : (window.innerHeight || viewport.height);
+    var sw = vp ? w : (window.screen && window.screen.width || w);
+    var sh = vp ? h : (window.screen && window.screen.height || h);
     return {
       platform: 'devtools', system: navigator.userAgent || 'HTML5', model: 'HTML5 Browser', brand: 'HTML5',
       language: navigator.language || 'zh-CN', version: '8.0.0', SDKVersion: '3.8.6',
-      windowWidth: window.innerWidth || viewport.width, windowHeight: window.innerHeight || viewport.height,
-      screenWidth: window.screen && window.screen.width || viewport.width,
-      screenHeight: window.screen && window.screen.height || viewport.height,
+      windowWidth: w, windowHeight: h,
+      screenWidth: sw, screenHeight: sh,
       pixelRatio: dpr, devicePixelRatio: dpr, statusBarHeight: 0,
-      safeArea: { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth, width: window.innerWidth, height: window.innerHeight },
-      screenOrientation: window.innerWidth > window.innerHeight ? 'landscape' : 'portrait',
+      safeArea: { top: 0, left: 0, bottom: h, right: w, width: w, height: h },
+      screenOrientation: w > h ? 'landscape' : 'portrait',
       benchmarkLevel: 30, memorySize: 4096, fontSizeSetting: 16, theme: 'light', appName: 'wgame'
     };
   }
   wx.getSystemInfoSync = systemInfo;
+  // 视口变化（非全屏切换、地址栏伸缩、旋屏）时通知 Cocos screen/view 重新适配
+  window.__LC_EMIT_WINDOW_RESIZE__ = function () {
+    var s = systemInfo();
+    emit('onWindowResize', { windowWidth: s.windowWidth, windowHeight: s.windowHeight,
+      screenWidth: s.screenWidth, screenHeight: s.screenHeight });
+  };
   wx.getSystemInfo = function (opt) {
     opt = opt || {};
     var info = systemInfo();

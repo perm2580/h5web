@@ -598,25 +598,26 @@
     var vp = WIN.__LC_VIEWPORT__;
     var vw = vp ? vp.vw : WIN.innerWidth;
     var vh = vp ? vp.vh : WIN.innerHeight;
+    var changed = !WIN.__LC_PERF_INIT__ || WIN.__LC_LAST_VW__ !== vw || WIN.__LC_LAST_VH__ !== vh;
     if (cv && vp) {
       var k = Math.min(WIN.devicePixelRatio || 1, 2);
       var w = Math.round(vw * k), h = Math.round(vh * k);
-      if (!WIN.__LC_PERF_INIT__) {
-        WIN.__LC_PERF_INIT__ = true;
-        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-        try {
-          var cc = WIN.cc || (WIN.GameGlobal && WIN.GameGlobal.cc);
-          if (cc && cc.view && cc.view.setDesignResolutionSize) {
-            var d = cc.view.getDesignResolutionSize();
-            cc.view.setDesignResolutionSize(d.width, d.height, cc.ResolutionPolicy.FIXED_WIDTH);
-          } else if (cc && cc.view && cc.view.resize) {
-            cc.view.resize(w, h);
-          }
-        } catch (e) {}
-      }
-      // 视口后续变化（安卓 Edge 地址栏收起/展开、旋屏）时保持画布像素与引擎 view 一致，
-      // 由 CSS 铺满容器 + wx-runtime.js 的 toTouch 按 canvas.width / rect.width 自适应换算，
-      // 避免单独改像素尺寸导致引擎 view 与触控坐标脱节。
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    }
+    if (changed) {
+      WIN.__LC_PERF_INIT__ = true;
+      WIN.__LC_LAST_VW__ = vw;
+      WIN.__LC_LAST_VH__ = vh;
+      // 引擎 screen.windowSize 每次实时读 wx.getSystemInfoSync()，触发 onWindowResize
+      // 即可让 Cocos view 按新视口重新计算设计分辨率、visibleRect 与渲染管线尺寸，
+      // 适配不同手机分辨率及运行期视口变化（非全屏、地址栏伸缩、旋屏），不锁定画面大小。
+      try { WIN.__LC_EMIT_WINDOW_RESIZE__ && WIN.__LC_EMIT_WINDOW_RESIZE__(); } catch (e) {}
+      try {
+        var cc = WIN.cc || (WIN.GameGlobal && WIN.GameGlobal.cc);
+        if (cc && cc.view && cc.view._updateAdaptResult && !WIN.__LC_EMIT_WINDOW_RESIZE__) {
+          cc.view._updateAdaptResult(vw, vh);
+        }
+      } catch (e) {}
     }
     restoreRect();
   };

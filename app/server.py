@@ -55,7 +55,7 @@ CHAT_FILE = os.path.join(DATA_DIR, "chat.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")
 CATEGORIES_FILE = os.path.join(DATA_DIR, "categories.json")
 VERSION_FILE = os.path.join(DATA_DIR, "version")
-FALLBACK_VERSION = "1.023"
+FALLBACK_VERSION = "1.028"
 # users.txt：空格分隔 4 列，首行为注释标题；第 4 列 admin 为管理员，- 为占位符（缺省按普通用户）
 USERS_HEADER = "# wgame users.txt | username password <save_dir> <role: admin/->"
 USER_ROLE_ADMIN = "admin"

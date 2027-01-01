@@ -41,7 +41,7 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1e; color: #e8f4ff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    #game-canvas { display: block; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain; }
+    #game-canvas { display: block; max-width: 100vw !important; max-height: 100vh !important; object-fit: fill; }
     #home-btn {
       position: fixed; top: 10px; right: 10px; z-index: 2147483000; pointer-events: auto;
       height: 32px; padding: 0 12px; border: 1px solid rgba(255,255,255,.35);
@@ -82,7 +82,8 @@
     #lc-settings-panel .lc-row {
       display: flex; align-items: center; gap: 8px; margin-bottom: 12px; cursor: pointer;
     }
-    #lc-settings-panel .lc-row input { width: 18px; height: 18px; accent-color: #00c8ff; }
+    #lc-settings-panel .lc-row input[type=checkbox] { width: 18px; height: 18px; accent-color: #00c8ff; flex: none; }
+    #lc-settings-panel .lc-row .lc-vol { flex: 1; width: auto; height: 6px; accent-color: #00c8ff; cursor: pointer; }
     #lc-settings-panel #lc-log-download {
       width: 100%; height: 38px; border: 0; border-radius: 10px;
       background: linear-gradient(135deg, #00c8ff, #2b7bff); color: #fff;
@@ -111,15 +112,22 @@
       get vh() { return size().h; },
       portraitFit: false
     };
-    try { Object.defineProperty(window, 'innerWidth', { get: function () { return size().w; }, configurable: true }); } catch (e) {}
-    try { Object.defineProperty(window, 'innerHeight', { get: function () { return size().h; }, configurable: true }); } catch (e) {}
-    try {
-      Object.defineProperty(window.screen, 'width', { get: function () { return size().w; }, configurable: true });
-      Object.defineProperty(window.screen, 'height', { get: function () { return size().h; }, configurable: true });
-      Object.defineProperty(window.screen, 'availWidth', { get: function () { return size().w; }, configurable: true });
-      Object.defineProperty(window.screen, 'availHeight', { get: function () { return size().h; }, configurable: true });
-    } catch (e) {}
+    // game.js 的微信适配层会把 innerWidth/innerHeight 与 screen 覆写成启动时的静态值，
+    // 因此抽成可重复调用的恢复函数，在 game.js 之后再次调用，保证引擎始终读到实时视口。
+    function restoreViewport() {
+      try { Object.defineProperty(window, 'innerWidth', { get: function () { return size().w; }, configurable: true }); } catch (e) {}
+      try { Object.defineProperty(window, 'innerHeight', { get: function () { return size().h; }, configurable: true }); } catch (e) {}
+      try {
+        Object.defineProperty(window.screen, 'width', { get: function () { return size().w; }, configurable: true });
+        Object.defineProperty(window.screen, 'height', { get: function () { return size().h; }, configurable: true });
+        Object.defineProperty(window.screen, 'availWidth', { get: function () { return size().w; }, configurable: true });
+        Object.defineProperty(window.screen, 'availHeight', { get: function () { return size().h; }, configurable: true });
+      } catch (e) {}
+    }
+    window.__LC_RESTORE_VIEWPORT__ = restoreViewport;
+    restoreViewport();
     function center() {
+      restoreViewport();
       var cv = document.querySelector('#game-canvas') || document.querySelector('canvas');
       var s = size();
       if (cv) {
@@ -131,6 +139,7 @@
         cv.style.setProperty('max-width', 'none', 'important');
         cv.style.setProperty('max-height', 'none', 'important');
         cv.style.setProperty('margin', '0', 'important');
+        cv.style.setProperty('object-fit', 'fill', 'important');
       }
       try { window.__LC_APPLY_PERF__ && window.__LC_APPLY_PERF__(); } catch (e) {}
     }
@@ -204,10 +213,12 @@
         <span>游戏设置</span>
         <button id="lc-settings-close" type="button">关闭</button>
       </div>
+      <label class="lc-row"><input id="lc-music-toggle" type="checkbox"> 音乐 <input id="lc-music-range" class="lc-vol" type="range" min="0" max="100" value="100"></label>
+      <label class="lc-row"><input id="lc-sound-toggle" type="checkbox"> 音效 <input id="lc-sound-range" class="lc-vol" type="range" min="0" max="100" value="100"></label>
       <label class="lc-row"><input id="lc-log-toggle" type="checkbox"> 记录日志（全部等级）</label>
       <button id="lc-log-download" type="button">下载日志</button>
       <div id="lc-log-hint" class="lc-hint"></div>
-      <div class="lc-note">日志仅保存在本机浏览器，不含账号与存档内容；取消勾选自动删除，每次进入游戏自动清理更早的日志。</div>
+      <div class="lc-note">已登录时实时写入服务器用户目录 log/，游戏卡住也可从账号中心「日志」下载；未登录仅本机保存。取消勾选自动删除；每天 12:00 后首次进入本游戏清理昨天 12:00 前的过期日志。</div>
     </div>
   </div>
 
@@ -441,7 +452,9 @@
   <script src="game.js"></script>
   <script>
   (function () {
-    // game.js 已覆写 canvas.getBoundingClientRect 并二次放大画布；恢复真实 rect 与 2x 像素比
+    // game.js 的微信适配层已把 innerWidth/innerHeight/screen 覆写为启动静态值；先恢复动态视口，
+    // 再同步像素尺寸与引擎 view，避免非全屏地址栏伸缩/旋屏时出现黑边与触控错位
+    try { window.__LC_RESTORE_VIEWPORT__ && window.__LC_RESTORE_VIEWPORT__(); } catch (e) {}
     try { window.__LC_APPLY_PERF__ && window.__LC_APPLY_PERF__(); } catch (e) {}
     // 加载界面期间把全部本地音频一次性预解码，之后所有音效命中缓存同步起播；
     // 回到目录页或切换游戏时由 __LC_RELEASE_ALL_AUDIO__ 释放
